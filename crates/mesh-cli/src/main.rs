@@ -344,7 +344,11 @@ fn emit(args: Vec<String>) {
         "clif" => print!("{}", mesh_native::jit::listing(&kernels, &l.grid).unwrap_or_else(|e| fail(&e))),
         "llvm" | "wasm" => {
             kernels.extend(m.reverse_kernels().into_iter().filter(|k| !k.ops.is_empty()));
-            fail("not yet")
+            if kind == "llvm" {
+                return print!("{}", mesh_core::llvm::module(&kernels, &l.grid, false));
+            }
+            let Some(out) = &o.out else { fail("WebAssembly is not text. Say where to write it: mesh emit wasm room.mesh -o room.wasm") };
+            write(out, &mesh_core::wasm::module(&kernels, &l.grid, false));
         }
         k => fail(&format!("I can emit ast, ir, adjoint, clif, llvm and wasm, but not \"{k}\".")),
     }

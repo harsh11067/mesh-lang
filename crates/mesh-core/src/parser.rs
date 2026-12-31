@@ -145,6 +145,11 @@ impl Parser<'_> {
         let first = self.p;
         let mut parts = 0;
         loop {
+            // "0.9 per min" and "5 W per m^2" say the same as 1/min and W/m^2.
+            if self.per() {
+                self.p += 1;
+                sign = -1.0;
+            }
             let t = self.peek().clone();
             if t.t == T::Num(1.0) && parts == 0 {
                 self.p += 1;
@@ -178,7 +183,9 @@ impl Parser<'_> {
             } else if self.is("*") && glued(self) {
                 self.p += 1;
                 sign = 1.0;
-            } else {
+            } else if !tight && sign > 0.0 && self.peek().t == T::Name && !self.per() {
+                // Inside brackets a gap multiplies, as on paper: [K m^2].
+            } else if !self.per() {
                 break;
             }
         }
@@ -186,7 +193,10 @@ impl Parser<'_> {
             return err("degC and degF can't be part of a larger unit.", self.toks[first].span.to(self.prev_span())).map_err(|d: Diag| d.hint("Use K for differences and rates."));
         }
         let sp = self.toks[first].span.to(self.prev_span());
-        u.label = self.src[sp.start as usize..sp.end as usize].to_string();
+        u.label = self.src[sp.start as usize..sp.end as usize].replace(" per ", "/");
+        if let Some(rest) = u.label.strip_prefix("per ") {
+            u.label = format!("1/{}", rest.trim_start());
+        }
         Ok(u)
     }
 
@@ -199,7 +209,15 @@ impl Parser<'_> {
         Ok(Some(u))
     }
 
+    /// "per" is only a word about units when a unit follows it.
+    fn per(&self) -> bool {
+        self.is("per") && self.at(1).t == T::Name && self.known_unit(&self.at(1).s).is_some()
+    }
+
     fn unit_after_number(&mut self) -> Res<Option<Unit>> {
+        if self.per() {
+            return self.unit_expr(true).map(Some);
+        }
         let t = self.peek();
         if t.t != T::Name || self.known_unit(&t.s).is_none() || self.is_at(1, "(") || (self.is("in") || self.is("at")) {
             return Ok(None);

@@ -167,7 +167,7 @@ impl<'a> Asker<'a> {
         self.runs.fetch_add(1, Ordering::Relaxed);
         let usual = self.usual.load(Ordering::Relaxed);
         if usual > 0 {
-            opts.most = usual * 40 + 5000;
+            opts.most = usual * 40 + 25_000;
         }
         let r = self.m.run(p, opts)?;
         self.usual.fetch_max(if usual == 0 { r.steps() } else { 0 }, Ordering::Relaxed);
@@ -476,10 +476,12 @@ impl<'a> Asker<'a> {
                 let power = a.map_or(0.0, |a| (a - v).abs()).max(b.map_or(0.0, |b| (b - v).abs()));
                 let small = q.unit.clone().unwrap_or_else(Unit::none);
                 let slope = if m.is_rough(i) { "in jumps".into() } else { num(back.params[i] * small.factor / unit.factor) };
-                rows.push((power, vec![q.name.clone(), self.show_param(i, self.p[i]), s(a), s(b), slope]));
+                // Where a percentage means nothing, say what was done instead.
+                let by = if small.offset != 0.0 { format!("{} (by {} K)", q.name, num(0.1 * (q.hi - q.lo))) } else if self.p[i] == 0.0 { format!("{} (by {})", q.name, Unit { offset: 0.0, ..small.clone() }.say(0.1 * (q.hi - q.lo))) } else { q.name.clone() };
+                rows.push((power, vec![by, self.show_param(i, self.p[i]), s(a), s(b), slope]));
             }
             rows.sort_by(|a, b| b.0.total_cmp(&a.0));
-            parts.push(Part::Table { title: "Turning each parameter down or up by 20%".into(), head: vec!["parameter".into(), "now".into(), "20% less".into(), "20% more".into(), "change per unit".into()], rows: rows.into_iter().map(|r| r.1).collect() });
+            parts.push(Part::Table { title: "Turning each parameter down or up by 20%".into(), head: vec!["parameter".into(), "now".into(), "turned down".into(), "turned up".into(), "change per unit".into()], rows: rows.into_iter().map(|r| r.1).collect() });
         }
         if let Some(w) = warn {
             parts.push(Part::Warning(w));
@@ -1809,7 +1811,7 @@ impl Answer {
         json!({
             "question": self.question, "headline": self.headline, "parts": parts, "ok": self.ok, "runs": self.runs,
             "changes": self.changes.iter().map(|c| json!({"name": c.0, "value": c.1, "text": c.2})).collect::<Vec<_>>(),
-            "place": self.place.as_ref().map(|p| json!({"field": p.field, "value": p.value, "cells": p.cells})),
+            "place": self.place.as_ref().map(|p| json!({"field": p.field, "value": p.value, "to": p.placed.first().map_or(0.0, |c| c.1), "cells": p.cells})),
         })
     }
 

@@ -384,6 +384,10 @@ dependencies = [
 [[package]]
 name = "mesh-web"
 version = "0.6.0"
+dependencies = [
+ "mesh-core",
+ "serde_json",
+]
 
 [[package]]
 name = "proc-macro2"

@@ -1,0 +1,11 @@
+{
+  "name": "mesh-studio",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "dev": "node build.mjs --serve",
+    "check": "tsc --noEmit",
+    "test": "node test/agree.ts"
+  }
+}

@@ -17,7 +17,7 @@ pub fn backend(name: &str) -> Arc<dyn Backend> {
     match name {
         "jit" => Arc::new(mesh_native::jit::Jit),
         "interp" => Arc::new(Interpreter),
-        "llvm" => fail("not yet"),
+        "llvm" => Arc::new(mesh_native::llvm::Llvm),
         b => fail(&format!("I don't know the backend \"{b}\". There is jit, llvm and interp.")),
     }
 }

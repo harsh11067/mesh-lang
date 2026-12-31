@@ -5,9 +5,9 @@ space grid 64 x 48 size 4 m x 3 m
 
 field air [degC] = 14
 
-param power      [K/min] = 9        from 0 to 30
+param power      [K/min] = 6        from 0 to 30
 param target     [degC]  = 20       from 15 to 25
-param mixing     [m^2/s] = 0.0012   from 0.0002 to 0.005
+param mixing     [m^2/s] = 0.004    from 0.001 to 0.02
 param insulation         = 1        from 0.5 to 5       # how well the walls keep heat in
 param outside    [degC]  = 2 +- 4   from -15 to 15
 
@@ -17,7 +17,7 @@ let need   = clamp((target - desk) / 2 K, 0, 1)
 
 air' = mixing * lap(air)
      + power * need * heater
-     - (0.9 per min * window + 0.012 per min) / insulation * (air - outside)
+     - (0.1 per min * window + 0.004 per min) / insulation * (air - outside)
 
 wall rect(2, 0, 2.1, 1.6)
 

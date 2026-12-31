@@ -1017,6 +1017,14 @@ pub fn check_questions(c: &Checked, qs: &mut [Question]) -> Res<()> {
     Ok(())
 }
 
+/// What kind of thing an expression is, in words.
+pub fn describe(c: &Checked, e: &Expr) -> Option<String> {
+    let k = Checker { prog: &c.prog, syms: &c.syms, props: &c.props, dims: c.dims, lets: RefCell::new(vec![None; c.prog.lets.len()]), warnings: RefCell::new(vec![]) };
+    let t = k.ty(e, Ctx::Rule).ok()?;
+    let what = if matches!(e.k, EK::Shape(_)) { return Some("A shape: 1 inside, 0 outside.".into()) } else if t.vector { "A vector" } else { "A value" };
+    Some(t.unit.map_or(format!("{what}."), |u| format!("{what} in {u}.").replace("in a plain number", "without a unit")))
+}
+
 /// The value of an expression made only of numbers and params.
 pub fn constant(e: &Expr, syms: &HashMap<String, Sym>, lets: &[Let], p: &[f64]) -> Option<f64> {
     let go = |e: &Expr| constant(e, syms, lets, p);

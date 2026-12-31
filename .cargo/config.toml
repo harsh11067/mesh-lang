@@ -1,0 +1,3 @@
+[target.wasm32-unknown-unknown]
+# The table is exported and may grow because compiled worlds are added to it at run time.
+rustflags = ["-Ctarget-feature=+simd128,+bulk-memory", "-Clink-args=--export-table --growable-table -zstack-size=2097152"]
