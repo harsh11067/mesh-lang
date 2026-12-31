@@ -390,6 +390,12 @@ impl Run {
             l.budgets.iter().for_each(|b| touched(l, &b.1, &mut |b| want.push(b)));
         }
         want.into_iter().for_each(|b| self.mem.need(b as usize, l.grid.len));
+        if self.opts.most > 0 {
+            // A run that needs many steps from the outset isn't running away; one whose steps
+            // keep shrinking is.
+            let expected = self.end / self.method.limit.min(spec.dt.unwrap_or(f64::INFINITY)).min(coarse);
+            self.opts.most = self.opts.most.max((expected * 20.0).min(1e9) as usize);
+        }
         self.try_dt = coarse.min(self.method.limit) * if self.method.precise { 0.1 } else { 1.0 };
         Ok(())
     }

@@ -147,3 +147,22 @@ fn makes_files_and_programs() {
     let o = mesh(&["run", made.to_str().unwrap(), "--quiet"]);
     assert!(o.status.success(), "{}", text(&o));
 }
+
+/// Every whole program in the documentation has to compile, and every question in it to parse.
+#[test]
+fn the_documentation_is_right() {
+    let d = dir("docs");
+    let mut n = 0;
+    for f in ["README.md", "docs/guide.md", "docs/reference.md"] {
+        let s = std::fs::read_to_string(root().join(f)).unwrap();
+        for b in s.split("```mesh\n").skip(1) {
+            let p = d.join(format!("d{n}.mesh"));
+            std::fs::write(&p, b.split("```").next().unwrap()).unwrap();
+            let o = mesh(&["run", "--quiet", p.to_str().unwrap()]);
+            println!("{f}\n{}", text(&o));
+            assert!(o.status.success(), "in {f}:\n{}", text(&o));
+            n += 1;
+        }
+    }
+    assert!(n > 7);
+}

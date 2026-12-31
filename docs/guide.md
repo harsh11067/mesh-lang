@@ -1,0 +1,219 @@
+# Guide
+
+This guide builds one small world, step by step. You can paste each program into the
+[Studio](https://harsh11067.github.io/mesh-lang/) as you go. No knowledge of numerical methods
+is needed, only the idea of a rate of change.
+
+## 1. A rod that cools
+
+```mesh
+world Rod
+space grid 60
+
+field heat = 20
+
+heat' = -0.1 * (heat - 5)
+
+watch middle = heat at (0.5)
+run 30
+```
+
+- `space grid 60` is a line of 60 cells. Unless you say otherwise it is 1 long.
+- `field heat = 20` is a quantity with a value in every cell. It starts at 20 everywhere.
+- `heat' = ...` is the rule. The mark after the name means "how fast it changes". Here every
+  cell loses heat at a tenth of its difference from 5.
+- `watch` follows one number while the world runs, and `run 30` lets it run for 30 time units.
+
+The order of the lines doesn't matter, except where two lines overwrite each other (`fill`,
+`start`). A line that begins with a space continues the one before it.
+
+## 2. Heat that spreads
+
+In that rod nothing moves from cell to cell. `lap` does that: `lap(heat)` is positive where a
+cell is colder than its neighbours and negative where it is warmer, so adding it evens things
+out.
+
+```mesh
+world Rod
+space grid 60
+
+field heat = 5
+param burner = 40   from 0 to 100
+param metal  = 0.03 from 0 to 0.1
+
+heat' = metal * lap(heat)
+      + burner * rect(0.1, 0.2)
+      - 0.05 * (heat - 5)
+
+watch end = average heat in rect(0.9, 1)
+run 60
+
+why end
+```
+
+A shape in a formula is 1 inside, 0 outside, and in between in a cell that it cuts. So
+`burner * rect(0.1, 0.2)` heats only that part of the rod.
+
+A `param` is a number you can turn. In the Studio each one gets a slider. Its range is also
+where `find` is allowed to look.
+
+`why end` switches off each line of the rule in turn, runs the world again, and shows what
+`end` would have been. Then it turns every parameter a little up and down.
+
+## 3. A room, with units
+
+Two numbers after `grid` make a flat world, seen from above or in section. Units are optional,
+but they pay for themselves: MESH converts them and refuses to add things that don't match.
+
+```mesh
+world Study
+space grid 64 x 48 size 4 m x 3 m
+
+field air [degC] = 12
+
+param power   [K/min] = 5     from 0 to 30
+param mixing  [m^2/s] = 0.004 from 0.001 to 0.02
+param outside [degC]  = 0     from -15 to 15
+
+let radiator = rect(0.2, 0.3, 0.45, 1.2)
+let window   = rect(3.85, 1, 4, 2.2)
+
+air' = mixing * lap(air)
+     + power * radiator
+     - 0.1 per min * window * (air - outside)
+     - 0.004 per min * (air - outside)
+
+wall rect(2, 0, 2.1, 1.6)
+
+watch desk = average air in circle(3.1, 0.9, 0.25)
+show air as warmth
+run 3 h
+
+why desk
+when desk > 13 degC
+find power so desk > 20 degC
+```
+
+- `[degC]` after a name is its unit. Numbers without a unit are taken to be in it.
+- `space ... size 4 m x 3 m` sets the size. Positions are then in metres, or in any length you
+  write, such as `20 cm`. Cells are square, so the two numbers have to fit each other.
+- `let` names a shape or a formula. It costs nothing; it is there for you to read.
+- Nothing passes through a `wall`.
+
+Try `find power, mixing so desk > 20 degC`. Then try to ask for 60 degC: MESH tells you how
+close it can get instead of making something up.
+
+## 4. A world that reacts
+
+A watch can be read by the rules, so a world can respond to what is measured in it. This is a
+thermostat, and a meter for what it uses:
+
+```mesh
+world Thermostat
+space grid 64 x 48 size 4 m x 3 m
+
+field air [degC] = 14
+param power  [K/min] = 10 from 0 to 30
+param target [degC]  = 20 from 15 to 25
+param mixing [m^2/s] = 0.004
+
+let radiator = rect(0.2, 0.3, 0.45, 1.2)
+let need     = clamp((target - desk) / 2 K, 0, 1)
+
+air' = mixing * lap(air)
+     + power * need * radiator
+     - 0.008 per min * (air - 0 degC)
+
+watch desk = average air in circle(3.1, 0.9, 0.25)
+tally used [K m^2] = total power * need * radiator
+run 3 h
+
+scenario thrifty: target = 18
+compare thrifty
+find power minimize used so desk > 18 degC
+```
+
+`tally` adds up over time. `scenario` names a set of values, and `compare` runs them side by
+side.
+
+## 5. Air that moves
+
+A `flow` is a movement that never piles up, like air in a room or water in a pipe. MESH works
+out the pressure that keeps it so. `carry(what, flow)` moves something along with it, including
+the flow itself:
+
+```mesh
+world Chimney
+space grid 48 x 72 size 1 x 1.5
+
+flow  air  = (0, 0)
+field warm = 0
+param lift = 4 from 0 to 10
+
+air'  = carry(air, air) + 0.002 * lap(air) + lift * warm * up
+warm' = carry(warm, air) + 0.002 * lap(warm) + 2 * circle(0.5, 0.2, 0.08)
+
+hold warm = 0 at top
+
+watch rising = highest air.y
+show warm as thermal
+run 6
+```
+
+`(0, 0)` is a vector, `up` is the direction up, and `air.y` is one part of a vector. `hold` keeps a
+field at a value, along a side or inside a shape. Every side is a solid wall unless you `open` it,
+let the flow `slip` along it, or join it to the opposite one with `wrap`.
+
+## 6. Letting MESH draw
+
+`find where` looks for a *place* instead of a number. Here a chip is hot all over, and there is
+enough copper for 15% of it:
+
+```mesh
+world HeatSink
+space grid 48 x 48 size 4 cm x 4 cm
+
+field warm [K] = 0
+field copper   = 0
+
+warm' = spread(warm, 1 mm^2/s + copper * 100 mm^2/s) + 3 K/s
+hold warm = 0 at bottom
+
+watch typical = average warm
+show warm as thermal, copper as teal
+run 120 s
+
+find where copper = 1 on 15% minimize typical
+```
+
+`spread(warm, k)` is `lap` for something whose conductivity differs from place to place. The
+answer looks like a tree, because every bit of copper has to reach the cold edge.
+
+## 7. Matching measurements
+
+If you have readings, MESH can find the parameters that explain them and tell you how well they
+are known:
+
+```mesh
+world Coffee
+space grid 12 x 5
+
+field temp = 88
+param k    = 0.10 from 0 to 1
+param room = 20   from 10 to 35
+
+temp' = -k * (temp - room)
+
+watch cup = average temp
+data cup = 0: 88.1, 5: 72.4, 10: 60.2, 15: 51.6,
+           20: 44.5, 30: 35.3, 40: 30.1, 50: 27.2
+run 50
+
+find k, room so cup fits data
+```
+
+## Where to go next
+
+Read the [examples](../examples), then the [reference](reference.md) when you need the exact form
+of something. If an answer surprises you, look at [Limits](limits.md), and try a finer grid: an
+answer that changes when the cells get smaller isn't an answer yet.

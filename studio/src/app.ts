@@ -155,7 +155,7 @@ function heard(e: Parameters<Job["on"]>[0]) {
     // The new run takes over once it has reached the moment being looked at.
     if (!film || coming === film || coming.frames.length > Math.ceil(head)) {
       if (film !== coming) film = coming;
-      refresh();
+      waitingToDraw = true;
     }
   } else if (e.on === "done") {
     coming.done = true;
@@ -224,7 +224,7 @@ function legend() {
   }));
 }
 
-let lastTick = 0;
+let lastTick = 0, waitingToDraw = false;
 function tick(t: number) {
   const dt = Math.min(0.1, (t - lastTick) / 1000);
   lastTick = t;
@@ -232,8 +232,9 @@ function tick(t: number) {
     const was = Math.round(head), top = film.frames.length - 1;
     head = Math.min(top, head + dt * 30);
     if (film.done && head >= top) playing = false;
-    if (Math.round(head) !== was || !playing) refresh();
+    if (Math.round(head) !== was || !playing) waitingToDraw = true;
   }
+  if (waitingToDraw) { waitingToDraw = false; refresh(); }
   requestAnimationFrame(tick);
 }
 requestAnimationFrame(tick);
