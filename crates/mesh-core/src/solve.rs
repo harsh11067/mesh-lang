@@ -45,6 +45,8 @@ pub struct Solver {
     p: Vec<f64>,
     z: Vec<f64>,
     pub iterations: usize,
+    /// Iterations over all solves so far.
+    pub total: usize,
     /// The last answer going backwards in time, which is a good guess at the next.
     pub last: Vec<f64>,
 }
@@ -228,7 +230,7 @@ impl Solver {
         }
         let len = top.len;
         let spots = (0..top.lines()).map(|k| (top.line(k, dims), g.index([0, (k % top.n[1]) as i64, (k / top.n[1]) as i64]))).collect();
-        Solver { top, levels, wrap: g.wrap, dims, floating: vec![], floating_world: vec![], spots, sol: vec![0.0; len], rhs: vec![0.0; len], res: vec![0.0; len], p: vec![0.0; len], z: vec![0.0; len], iterations: 0, last: vec![0.0; g.len] }
+        Solver { top, levels, wrap: g.wrap, dims, floating: vec![], floating_world: vec![], spots, sol: vec![0.0; len], rhs: vec![0.0; len], res: vec![0.0; len], p: vec![0.0; len], z: vec![0.0; len], iterations: 0, total: 0, last: vec![0.0; g.len] }
     }
 
     /// Loads the matrix. `a` and `w` are given in the layout of the world's buffers.
@@ -516,6 +518,7 @@ impl Solver {
                 self.iterations = it + 1;
             }
             self.center(&mut sol);
+            self.total += self.iterations + 1;
         } else {
             sol.fill(0.0);
         }

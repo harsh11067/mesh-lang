@@ -6,6 +6,7 @@
 
 use crate::ast::*;
 use crate::check::Sym;
+use crate::design::Site;
 use crate::diag::{Diag, Res, Span};
 use crate::kir::{eval_bin, eval_un, Bi, Un};
 use crate::lower::TermKind;
@@ -13,12 +14,14 @@ use crate::model::*;
 use crate::report::{num, sig};
 use crate::units::Unit;
 use serde_json::{json, Value};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::Arc;
 
 #[derive(Clone, Debug)]
 pub struct Bar {
     pub label: String,
+    /// Which cause this is, among the terms of the program.
+    pub term: usize,
     pub line: usize,
     pub span: Option<Span>,
     /// What the reading would be, and how far that is from what it is.
@@ -58,6 +61,39 @@ pub struct Answer {
     /// Whether what was asked for holds.
     pub ok: Option<bool>,
     pub runs: usize,
+    /// What was done to break this answer, and what came of it.
+    pub trial: Vec<Check>,
+    /// The parameters found, in SI units, kept so that the answer can be put to the test.
+    pub(crate) found: Option<Vec<(usize, f64)>>,
+    pub(crate) errors: Vec<f64>,
+    pub(crate) designs: Vec<(String, Vec<u32>)>,
+}
+
+/// One attempt to break an answer.
+#[derive(Clone, Debug)]
+pub struct Check {
+    pub name: &'static str,
+    pub fate: Fate,
+    pub text: String,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Fate {
+    Held,
+    /// The first answer broke, and the one given here is what replaced it.
+    Mended,
+    Broke,
+    /// It could not be decided, or would have cost too much.
+    Open,
+}
+impl Fate {
+    pub fn word(self) -> &'static str {
+        match self {
+            Fate::Held => "held",
+            Fate::Mended => "mended",
+            Fate::Broke => "broke",
+            Fate::Open => "open",
+        }
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -75,20 +111,28 @@ pub struct Asker<'a> {
     /// The parameters as they stand now.
     pub p: Vec<f64>,
     pub progress: Watcher<'a>,
-    runs: AtomicUsize,
+    pub(crate) runs: AtomicUsize,
     /// Steps taken by the world as it is: a measure of what a run should cost.
     usual: AtomicUsize,
+    /// What all runs so far have cost (see [`Run::work`]).
+    pub(crate) work: AtomicU64,
+    /// Passed on to every run: shorter steps, looser steps, something put in place, and the
+    /// most steps to take.
+    pub(crate) fine: f64,
+    pub(crate) loose: f64,
+    pub(crate) place: Option<Arc<Placed>>,
+    pub(crate) most: usize,
 }
 
 #[derive(Clone, Debug, PartialEq)]
-enum Leaf {
+pub(crate) enum Leaf {
     Read(usize, How),
     Param(usize),
 }
 
-type Dual = (f64, Vec<(Leaf, f64)>);
+pub(crate) type Dual = (f64, Vec<(Leaf, f64)>);
 
-fn join(a: &[(Leaf, f64)], ka: f64, b: &[(Leaf, f64)], kb: f64) -> Vec<(Leaf, f64)> {
+pub(crate) fn join(a: &[(Leaf, f64)], ka: f64, b: &[(Leaf, f64)], kb: f64) -> Vec<(Leaf, f64)> {
     let mut v: Vec<(Leaf, f64)> = a.iter().map(|(l, g)| (l.clone(), g * ka)).collect();
     for (l, g) in b {
         match v.iter_mut().find(|q| &q.0 == l) {
@@ -100,7 +144,7 @@ fn join(a: &[(Leaf, f64)], ka: f64, b: &[(Leaf, f64)], kb: f64) -> Vec<(Leaf, f6
 }
 
 /// Works through a list, on several threads where there are any.
-fn each<T: Sync, R: Send>(items: &[T], f: impl Fn(&T) -> R + Sync + Send) -> Vec<R> {
+pub(crate) fn each<T: Sync, R: Send>(items: &[T], f: impl Fn(&T) -> R + Sync + Send) -> Vec<R> {
     #[cfg(feature = "parallel")]
     {
         use rayon::prelude::*;
@@ -110,78 +154,100 @@ fn each<T: Sync, R: Send>(items: &[T], f: impl Fn(&T) -> R + Sync + Send) -> Vec
     items.iter().map(f).collect()
 }
 
-fn plural(n: usize, one: &str) -> String {
+pub(crate) fn plural(n: usize, one: &str) -> String {
     format!("{n} {one}{}", if n == 1 { "" } else { "s" })
 }
-fn cap(s: &str) -> String {
+pub(crate) fn cap(s: &str) -> String {
     let mut c = s.chars();
     c.next().map_or(String::new(), |f| f.to_uppercase().collect::<String>() + c.as_str())
 }
 
 /// One evaluation of a design.
 #[derive(Clone)]
-struct Tried {
-    x: Vec<f64>,
-    f: f64,
+pub(crate) struct Tried {
+    pub x: Vec<f64>,
+    pub f: f64,
     /// Each goal's margin, scaled; the goal holds if it is not negative.
-    c: Vec<f64>,
+    pub c: Vec<f64>,
 }
 impl Tried {
-    fn worst(&self) -> f64 {
+    pub fn worst(&self) -> f64 {
         self.c.iter().copied().fold(f64::INFINITY, f64::min)
     }
-    fn ok(&self) -> bool {
+    pub fn ok(&self) -> bool {
         self.worst() >= 0.0
     }
-    fn merit(&self) -> f64 {
+    pub fn merit(&self) -> f64 {
         self.f + 1e3 * self.c.iter().map(|c| (-c).max(0.0)).sum::<f64>()
     }
 }
 
-struct Problem<'q> {
-    params: Vec<usize>,
-    goals: &'q [Goal],
-    objective: Option<&'q Objective>,
-    x0: Vec<f64>,
-    scale: Vec<f64>,
-    fscale: f64,
+pub(crate) struct Problem<'q> {
+    pub params: Vec<usize>,
+    pub goals: &'q [Goal],
+    pub objective: Option<&'q Objective>,
+    pub x0: Vec<f64>,
+    pub scale: Vec<f64>,
+    pub fscale: f64,
 }
 
 impl<'a> Asker<'a> {
     pub fn new(m: Arc<Model>, p: Vec<f64>, progress: Watcher<'a>) -> Asker<'a> {
-        Asker { m, p, progress, runs: AtomicUsize::new(0), usual: AtomicUsize::new(0) }
+        Asker { m, p, progress, runs: AtomicUsize::new(0), usual: AtomicUsize::new(0), work: AtomicU64::new(0), fine: 0.0, loose: 0.0, place: None, most: 0 }
     }
 
-    fn at(&self, p: Vec<f64>) -> Asker<'a> {
-        Asker { m: self.m.clone(), p, progress: self.progress, runs: AtomicUsize::new(0), usual: AtomicUsize::new(0) }
+    pub(crate) fn at(&self, p: Vec<f64>) -> Asker<'a> {
+        Asker { fine: self.fine, loose: self.loose, place: self.place.clone(), most: self.most, ..Asker::new(self.m.clone(), p, self.progress) }
+    }
+    /// The same question on cells `by` times smaller.
+    pub(crate) fn on_cells(&self, by: f64) -> Option<Asker<'a>> {
+        let m = self.m.refined(by)?.ok()?;
+        let mut p = m.params();
+        let k = self.m.c.prog.params.len();
+        p[..k].copy_from_slice(&self.p[..k]);
+        Some(Asker::new(m, p, self.progress))
+    }
+    /// Counts the runs another asker made on this one's behalf.
+    pub(crate) fn owe(&self, other: &Asker) {
+        self.runs.fetch_add(other.runs.load(Ordering::Relaxed), Ordering::Relaxed);
+        self.work.fetch_add(other.work.load(Ordering::Relaxed), Ordering::Relaxed);
     }
 
-    fn step(&self, note: &str, done: f64) -> Res<()> {
+    pub(crate) fn step(&self, note: &str, done: f64) -> Res<()> {
         if (self.progress)(note, done.clamp(0.0, 1.0)) {
             return Err(Diag::plain("Stopped."));
         }
         Ok(())
     }
 
-    fn run(&self, p: &[f64], mut opts: Opts) -> Res<Run> {
+    pub(crate) fn run(&self, p: &[f64], mut opts: Opts) -> Res<Run> {
         self.runs.fetch_add(1, Ordering::Relaxed);
         let usual = self.usual.load(Ordering::Relaxed);
         if usual > 0 {
             opts.most = usual * 40 + 25_000;
         }
+        if self.most > 0 {
+            opts.most = self.most;
+        }
+        (opts.fine, opts.loose) = (self.fine, self.loose);
+        if opts.place.is_none() {
+            opts.place = self.place.clone();
+        }
         let r = self.m.run(p, opts)?;
+        self.work.fetch_add(r.work() as u64, Ordering::Relaxed);
         self.usual.fetch_max(if usual == 0 { r.steps() } else { 0 }, Ordering::Relaxed);
         Ok(r)
     }
-    fn plain(&self, p: &[f64]) -> Res<Run> {
+    pub(crate) fn plain(&self, p: &[f64]) -> Res<Run> {
         self.run(p, Opts::default())
     }
-    fn tape(&self, p: &[f64]) -> Res<Run> {
+    pub(crate) fn tape(&self, p: &[f64]) -> Res<Run> {
         self.run(p, Opts { tape: true, ..Default::default() })
     }
 
     pub fn ask(&self, q: &Question) -> Res<Answer> {
         self.runs.store(0, Ordering::Relaxed);
+        self.work.store(0, Ordering::Relaxed);
         let mut a = match &q.ask {
             Ask::Why { q } => self.why(q)?,
             Ask::WhyNot { goal } => self.why_not(goal)?,
@@ -208,10 +274,10 @@ impl<'a> Asker<'a> {
 
     // ---- names, values and units -------------------------------------------------
 
-    fn param(&self, n: &str) -> usize {
+    pub(crate) fn param(&self, n: &str) -> usize {
         self.m.c.prog.params.iter().position(|p| p.name == n).expect("checked")
     }
-    fn unit_of(&self, e: &Expr) -> Unit {
+    pub(crate) fn unit_of(&self, e: &Expr) -> Unit {
         let c = &self.m.c;
         match &e.k {
             EK::Name(n, 0) | EK::Reading(n, _) => match c.syms.get(n) {
@@ -223,14 +289,14 @@ impl<'a> Asker<'a> {
             _ => Unit::none(),
         }
     }
-    fn show(&self, v: f64, u: &Unit) -> String {
+    pub(crate) fn show(&self, v: f64, u: &Unit) -> String {
         u.say(v)
     }
-    fn show_param(&self, i: usize, v: f64) -> String {
+    pub(crate) fn show_param(&self, i: usize, v: f64) -> String {
         self.show(v, &self.m.c.prog.params[i].unit.clone().unwrap_or_else(Unit::none))
     }
     /// The name of a reading as part of a sentence.
-    fn said(&self, e: &Expr) -> String {
+    pub(crate) fn said(&self, e: &Expr) -> String {
         match &e.k {
             EK::Name(n, 0) if matches!(self.m.c.syms.get(n), Some(Sym::Watch(_))) => {
                 if self.m.c.prog.run.steady {
@@ -251,7 +317,7 @@ impl<'a> Asker<'a> {
     fn time_unit(&self) -> Unit {
         self.m.c.prog.run.unit.clone().unwrap_or(Unit { label: String::new(), ..Unit::none() })
     }
-    fn time(&self, t: f64) -> String {
+    pub(crate) fn time(&self, t: f64) -> String {
         let u = self.time_unit();
         if u.label.is_empty() {
             format!("t = {}", num(t))
@@ -260,7 +326,7 @@ impl<'a> Asker<'a> {
         }
     }
 
-    fn value(&self, e: &Expr, r: &Run, p: &[f64]) -> Res<Dual> {
+    pub(crate) fn value(&self, e: &Expr, r: &Run, p: &[f64]) -> Res<Dual> {
         let c = &self.m.c;
         let bad = || Diag::new("I can't use this inside a question.", e.span);
         Ok(match &e.k {
@@ -323,7 +389,7 @@ impl<'a> Asker<'a> {
         })
     }
 
-    fn number(&self, e: &Expr, r: &Run) -> Res<f64> {
+    pub(crate) fn number(&self, e: &Expr, r: &Run) -> Res<f64> {
         self.value(e, r, r.p()).map(|v| v.0)
     }
 
@@ -333,7 +399,7 @@ impl<'a> Asker<'a> {
         let (_, leaves) = self.value(e, r, &p)?;
         self.slopes_of(&leaves, r, trail)
     }
-    fn slopes_of(&self, leaves: &[(Leaf, f64)], r: &mut Run, trail: bool) -> Res<Back> {
+    pub(crate) fn slopes_of(&self, leaves: &[(Leaf, f64)], r: &mut Run, trail: bool) -> Res<Back> {
         let mut seeds = vec![];
         let mut direct = vec![];
         for (l, g) in leaves {
@@ -342,7 +408,10 @@ impl<'a> Asker<'a> {
                 Leaf::Param(i) => direct.push((*i, *g)),
             }
         }
+        let before = r.work();
         let mut b = r.back(&seeds, trail)?;
+        // Going back redoes the forward steps between snapshots, and undoes each one.
+        self.work.fetch_add((r.work() - before + 3.0 * r.steps() as f64 * self.m.per_step()) as u64, Ordering::Relaxed);
         direct.into_iter().for_each(|(i, g)| b.params[i] += g);
         Ok(b)
     }
@@ -444,8 +513,8 @@ impl<'a> Asker<'a> {
             };
             match g {
                 None => wild.push((label, prog.line(t.span))),
-                Some(g) if away(g) > 0.02 * full && away(g) > 1e-4 * v.abs() => bars.push(Bar { label, line: prog.line(t.span), span: Some(t.span), value: unit.show(*g), change: (g - v) / unit.factor, share: ((g - v) / full).clamp(-1.0, 1.0) }),
-                Some(_) => idle.push((label, prog.line(t.span))),
+                Some(g) if away(g) > 0.02 * full && away(g) > 1e-4 * v.abs() => bars.push(Bar { label, term: *i, line: prog.line(t.span), span: Some(t.span), value: unit.show(*g), change: (g - v) / unit.factor, share: ((g - v) / full).clamp(-1.0, 1.0) }),
+                Some(_) => idle.push((label, prog.line(t.span), *i)),
             }
         }
         bars.sort_by(|a, b| b.change.abs().total_cmp(&a.change.abs()));
@@ -458,6 +527,15 @@ impl<'a> Asker<'a> {
             head += &format!(" What lowers it most is {}: without it, it would be {}.", named(b), num(b.value));
         }
         let mut parts = vec![];
+        let mut trial = vec![];
+        if let Some((set, g)) = self.together(q, v, full, &idle.iter().map(|i| i.2).collect::<Vec<_>>(), &mut trial)? {
+            // Each of these covers for the others, so removing one at a time shows nothing.
+            let names = set.iter().map(|i| idle.iter().find(|x| x.2 == *i).map(|x| format!("\"{}\" (line {})", x.0, x.1)).unwrap()).collect::<Vec<_>>();
+            let list = names.join(" and ");
+            let what = format!("{list} cover for each other: without any one of them nothing changes, but without {} it would be {}.", if set.len() == 2 { "both".to_string() } else { format!("all {}", set.len()) }, num(unit.show(g)));
+            head += &format!(" {}", cap(&what));
+            idle.retain(|i| !set.contains(&i.2));
+        }
         if !bars.is_empty() {
             parts.push(Part::Bars { title: "What it would be without each of these".into(), base: unit.show(v), unit: unit.label.clone(), bars });
         }
@@ -465,7 +543,7 @@ impl<'a> Asker<'a> {
             parts.push(Part::Text(format!("Without \"{l}\" (line {line}), the numbers grow without limit or change too fast to follow, so it is what keeps this world in check.")));
         }
         if !idle.is_empty() {
-            parts.push(Part::Text(format!("Made no real difference: {}.", idle.iter().map(|(l, n)| format!("\"{l}\" (line {n})")).collect::<Vec<_>>().join(", "))));
+            parts.push(Part::Text(format!("Made no real difference: {}.", idle.iter().map(|(l, n, _)| format!("\"{l}\" (line {n})")).collect::<Vec<_>>().join(", "))));
         }
         if !prog.params.is_empty() {
             let mut rows: Vec<(f64, Vec<String>)> = vec![];
@@ -488,10 +566,45 @@ impl<'a> Asker<'a> {
         }
         let mut a = self.answer(head, parts);
         a.trail = Some(back.trail);
+        a.trial = trial;
         Ok(a)
     }
 
-    fn goal_text(&self, g: &Goal) -> String {
+    /// Looks for causes that seem idle only because others stand in for them: takes them all
+    /// away at once and, if that matters, keeps the smallest set that does.
+    fn together(&self, q: &Expr, v: f64, full: f64, idle: &[usize], trial: &mut Vec<Check>) -> Res<Option<(Vec<usize>, f64)>> {
+        if idle.len() < 2 {
+            return Ok(None);
+        }
+        let without = |set: &[usize]| {
+            let mut p = self.p.clone();
+            set.iter().for_each(|i| p[self.m.l.terms[*i].sw] = 0.0);
+            self.plain(&p).ok().and_then(|r| self.number(q, &r).ok())
+        };
+        let matters = |g: &Option<f64>| g.is_some_and(|g| (g - v).abs() > 0.1 * full.min(1e3 * v.abs().max(1e-300)) && (g - v).abs() > 1e-2 * v.abs());
+        self.step("Taking the idle causes away together", 0.97)?;
+        let all = without(idle);
+        let unit = self.unit_of(q);
+        if !matters(&all) {
+            trial.push(match all {
+                Some(g) => Check { name: "Causes taken away together", fate: Fate::Held, text: format!("The {} causes that seemed idle change it by {} even when all of them go at once.", idle.len(), self.show_diff((g - v).abs(), &unit)) },
+                None => Check { name: "Causes taken away together", fate: Fate::Open, text: "Without all the idle causes at once the world blows up, so I can't tell whether they cover for each other.".into() },
+            });
+            return Ok(None);
+        }
+        let (mut set, mut got) = (idle.to_vec(), all.unwrap());
+        for i in idle {
+            let fewer: Vec<usize> = set.iter().copied().filter(|x| x != i).collect();
+            let g = without(&fewer);
+            if matters(&g) && (g.unwrap() - v).abs() > 0.5 * (got - v).abs() {
+                (set, got) = (fewer, g.unwrap());
+            }
+        }
+        trial.push(Check { name: "Causes taken away together", fate: Fate::Mended, text: format!("One at a time, {} causes seemed to do nothing. Together they do, because each covers for the others, so the answer now names them.", set.len()) });
+        Ok(Some((set, got)))
+    }
+
+    pub(crate) fn goal_text(&self, g: &Goal) -> String {
         match g {
             Goal::Cmp { text, .. } => text.clone(),
             Goal::Fits { watch, .. } => format!("{watch} fits data"),
@@ -499,7 +612,7 @@ impl<'a> Asker<'a> {
     }
 
     /// Positive if the goal holds, and by how much, in the units of what is compared.
-    fn margin(&self, g: &Goal, r: &Run, p: &[f64]) -> Res<Dual> {
+    pub(crate) fn margin(&self, g: &Goal, r: &Run, p: &[f64]) -> Res<Dual> {
         let Goal::Cmp { a, ge, b, .. } = g else { return Err(Diag::plain("Fitting data can't be combined with other goals.")) };
         let (a, b) = (self.value(a, r, p)?, self.value(b, r, p)?);
         let s = if *ge { 1.0 } else { -1.0 };
@@ -523,7 +636,7 @@ impl<'a> Asker<'a> {
             self.step(&format!("Trying {} on its own", prog.params[i].name), i as f64 / prog.params.len() as f64)?;
             let sub = self.at(self.p.clone());
             let t = sub.solve(&[i], None, std::slice::from_ref(goal))?;
-            self.runs.fetch_add(sub.runs.load(Ordering::Relaxed), Ordering::Relaxed);
+            self.owe(&sub);
             let to = prog.params[i].lo + t.0.x[0] * (prog.params[i].hi - prog.params[i].lo);
             let mut p = self.p.clone();
             p[i] = to;
@@ -547,17 +660,17 @@ impl<'a> Asker<'a> {
     // ---- when, expect, budget -----------------------------------------------------------
 
     /// Replaces plain names of watches by their value at one moment.
-    fn moment(&self, e: &Expr, t: f64) -> Expr {
+    pub(crate) fn moment(&self, e: &Expr, t: f64) -> Expr {
         rewrite(e, &|x| match &x.k {
             EK::Name(n, 0) if matches!(self.m.c.syms.get(n), Some(Sym::Watch(_))) => Some(Expr { k: EK::Reading(n.clone(), How::At(t)), span: x.span }),
             _ => None,
         })
     }
 
-    fn when(&self, goal: &Goal) -> Res<Answer> {
-        let Goal::Cmp { a, ge, b, span, text } = goal else { unreachable!() };
-        let r = self.plain(&self.p)?;
-        let at = |t: f64| -> Res<f64> { Ok(self.margin(&Goal::Cmp { a: self.moment(a, t), ge: *ge, b: self.moment(b, t), span: *span, text: String::new() }, &r, &self.p)?.0) };
+    /// The stretches of time over which a goal holds.
+    pub(crate) fn spans(&self, goal: &Goal, r: &Run) -> Res<Vec<(f64, f64)>> {
+        let Goal::Cmp { a, ge, b, span, .. } = goal else { unreachable!() };
+        let at = |t: f64| -> Res<f64> { Ok(self.margin(&Goal::Cmp { a: self.moment(a, t), ge: *ge, b: self.moment(b, t), span: *span, text: String::new() }, r, &self.p)?.0) };
         let mut spans: Vec<(f64, f64)> = vec![];
         let mut from = None;
         let mut before: Option<(f64, f64)> = None;
@@ -578,6 +691,14 @@ impl<'a> Asker<'a> {
         if let Some(f) = from {
             spans.push((f, end));
         }
+        Ok(spans)
+    }
+
+    fn when(&self, goal: &Goal) -> Res<Answer> {
+        let Goal::Cmp { a, b, text, .. } = goal else { unreachable!() };
+        let r = self.plain(&self.p)?;
+        let spans = self.spans(goal, &r)?;
+        let end = *r.times.last().unwrap();
         let head = match spans.as_slice() {
             [] => format!("Never, in this run of {}.", self.time(end).trim_start_matches("t = ")),
             [(a, b)] if *a <= 0.0 && *b >= end => "All the time.".to_string(),
@@ -728,13 +849,15 @@ impl<'a> Asker<'a> {
         let mut hist = vec![0.0; bins];
         got.iter().for_each(|g| hist[(((g - lo) / (hi - lo).max(1e-300) * bins as f64) as usize).min(bins - 1)] += 1.0);
         let curve = Part::Curve { title: "How the plausible worlds are spread".into(), x: self.said(q), y: "worlds".into(), series: vec![Series { name: "worlds".into(), points: hist.iter().enumerate().map(|(i, h)| (unit.show(lo + (hi - lo) * (i as f64 + 0.5) / bins as f64), *h)).collect(), dots: false }], limit: None };
-        Ok(self.answer(
+        let mut a = self.answer(
             format!("{} is {} +- {}. Nine in ten plausible worlds give between {} and {}. {}", cap(&self.said(q)), num(unit.show(v)), self.show_diff(sd, &unit), num(unit.show(pct(0.05))), self.show(pct(0.95), &unit), if rows.len() > 1 { format!("Pinning down {first} would help most.") } else { String::new() }).trim().to_string(),
             vec![Part::Table { title: "Where the doubt comes from".into(), head: vec!["parameter".into(), "known to".into(), "share of the doubt".into()], rows: rows.into_iter().map(|r| r.1).collect() }, curve],
-        ))
+        );
+        a.errors = vec![sd];
+        Ok(a)
     }
 
-    fn show_diff(&self, v: f64, u: &Unit) -> String {
+    pub(crate) fn show_diff(&self, v: f64, u: &Unit) -> String {
         let n = sig(v / u.factor, 2);
         let l = if u.offset != 0.0 { "K" } else { &u.label };
         if l.is_empty() {
@@ -746,7 +869,7 @@ impl<'a> Asker<'a> {
 
     // ---- find ----------------------------------------------------------------------------------
 
-    fn set(&self, pb: &Problem, x: &[f64]) -> Vec<f64> {
+    pub(crate) fn set(&self, pb: &Problem, x: &[f64]) -> Vec<f64> {
         let mut p = self.p.clone();
         for (i, x) in pb.params.iter().zip(x) {
             let q = &self.m.c.prog.params[*i];
@@ -755,7 +878,7 @@ impl<'a> Asker<'a> {
         p
     }
 
-    fn measure(&self, pb: &Problem, x: &[f64], r: &Run) -> Res<Tried> {
+    pub(crate) fn measure(&self, pb: &Problem, x: &[f64], r: &Run) -> Res<Tried> {
         let c = pb.goals.iter().zip(&pb.scale).map(|(g, s)| self.margin(g, r, r.p()).map(|m| m.0 / s)).collect::<Res<Vec<f64>>>()?;
         let f = match pb.objective {
             None => x.iter().zip(&pb.x0).map(|(a, b)| (a - b).powi(2)).sum(),
@@ -765,7 +888,7 @@ impl<'a> Asker<'a> {
         Ok(Tried { x: x.to_vec(), f, c })
     }
 
-    fn attempt(&self, pb: &Problem, x: &[f64]) -> Option<Tried> {
+    pub(crate) fn attempt(&self, pb: &Problem, x: &[f64]) -> Option<Tried> {
         let r = self.plain(&self.set(pb, x)).ok()?;
         self.measure(pb, x, &r).ok()
     }
@@ -848,6 +971,14 @@ impl<'a> Asker<'a> {
             }
             b
         };
+        if !all.iter().any(Tried::ok) {
+            // Nothing works on a coarse look. Before saying so, look between.
+            let more: Vec<f64> = (0..4 * N).filter(|i| i % 4 != 0).map(|i| i as f64 / (4 * N) as f64).collect();
+            self.step("Looking between the tries", 0.68)?;
+            all.extend(each(&more, |x| self.attempt(pb, &[*x])).into_iter().flatten());
+            all.sort_by(|a, b| a.x[0].total_cmp(&b.x[0]));
+            all.dedup_by(|a, b| a.x[0] == b.x[0]);
+        }
         let scan = all.clone();
         let good: Vec<usize> = (0..all.len()).filter(|i| all[*i].ok()).collect();
         if good.is_empty() {
@@ -969,52 +1100,32 @@ impl<'a> Asker<'a> {
         .flatten()
         .collect();
         others.sort_by(|a, b| a.merit().total_cmp(&b.merit()));
+        let rest = others.split_off(others.len().min(if pb.objective.is_some() { 2 } else { 1 }));
         let mut starts = vec![start.clone()];
-        starts.extend(others.into_iter().take(if pb.objective.is_some() { 2 } else { 1 }));
-        let mut best: Option<Tried> = None;
-        let total = starts.len();
-        for (s, from) in starts.into_iter().enumerate() {
-            let mut t = from;
-            let mut radius = 0.25;
-            let mut b: Vec<Vec<f64>> = (0..n).map(|i| (0..n).map(|j| if i == j { if pb.objective.is_none() { 2.0 } else { 1.0 } } else { 0.0 }).collect()).collect();
-            let mut slopes = self.gradients(pb, &t)?;
-            for k in 0..18 {
-                self.step(if s == 0 { "Improving the design" } else { "Improving it from another start" }, 0.3 + 0.7 * (s as f64 + k as f64 / 18.0) / total as f64)?;
-                let lo: Vec<f64> = t.x.iter().map(|x| (-x).max(-radius)).collect();
-                let hi: Vec<f64> = t.x.iter().map(|x| (1.0 - x).min(radius)).collect();
-                // Aim a hair inside each goal, so rounding never tips it over.
-                let need: Vec<f64> = t.c.iter().map(|c| 2e-4 - c).collect();
-                let (d, mult) = small_qp(&b, &slopes.0, &slopes.1, &need, &lo, &hi);
-                let size = d.iter().fold(0.0f64, |m, d| m.max(d.abs()));
-                if size < 2e-5 {
-                    break;
-                }
-                let x: Vec<f64> = t.x.iter().zip(&d).map(|(x, d)| (x + d).clamp(0.0, 1.0)).collect();
-                let Some(new) = self.attempt(pb, &x) else {
-                    radius *= 0.3;
-                    continue;
-                };
-                let gain = t.merit() - new.merit();
-                if gain > 0.0 {
-                    let was = std::mem::replace(&mut t, new);
-                    let fresh = self.gradients(pb, &t)?;
-                    if pb.objective.is_some() {
-                        update(&mut b, &was.x, &t.x, &slopes, &fresh, &mult);
-                    }
-                    slopes = fresh;
-                    if size > 0.8 * radius {
-                        radius = (radius * 1.8).min(0.6);
-                    }
-                    if t.ok() && gain < 1e-6 * (1.0 + t.f.abs()) {
-                        break;
-                    }
-                } else {
-                    radius = size * 0.35;
-                }
-                if radius < 1e-5 {
-                    break;
-                }
+        starts.extend(others);
+        let mut best = self.downhill_from(pb, starts, (0.3, 1.0))?;
+        if !best.ok() {
+            // Before giving up: the corners, a second and denser spread, and a walk downhill
+            // from each of the most promising.
+            self.step("Not there yet, so looking further", 0.3)?;
+            let mut far: Vec<Vec<f64>> = (0..1usize << n.min(5)).map(|c| (0..n).map(|d| if d < 5 { (c >> d & 1) as f64 } else { 0.5 }).collect()).collect();
+            far.extend((count..3 * count).map(|k| (0..n).map(|d| halton(k + 1, d)).collect()));
+            let mut far: Vec<Tried> = each(&far, |x| self.attempt(pb, x)).into_iter().flatten().chain(rest).collect();
+            far.sort_by(|a, b| a.merit().total_cmp(&b.merit()));
+            far.truncate(5);
+            let other = self.downhill_from(pb, far, (0.4, 1.0))?;
+            if other.merit() < best.merit() {
+                best = other;
             }
+        }
+        Ok(best)
+    }
+
+    fn downhill_from(&self, pb: &Problem, starts: Vec<Tried>, (from, to): (f64, f64)) -> Res<Tried> {
+        let total = starts.len();
+        let mut best: Option<Tried> = None;
+        for (s, start) in starts.into_iter().enumerate() {
+            let t = self.downhill(pb, start, if s == 0 { "Improving the design" } else { "Improving it from another start" }, &|k| from + (to - from) * (s as f64 + k) / total as f64)?;
             if best.as_ref().is_none_or(|b| t.merit() < b.merit()) {
                 best = Some(t);
             }
@@ -1022,7 +1133,53 @@ impl<'a> Asker<'a> {
                 break;
             }
         }
-        Ok(best.unwrap())
+        best.ok_or_else(|| Diag::plain("Every design I tried made the world blow up."))
+    }
+
+    fn downhill(&self, pb: &Problem, start: Tried, note: &str, done: &dyn Fn(f64) -> f64) -> Res<Tried> {
+        let n = pb.params.len();
+        let mut t = start;
+        let mut radius = 0.25;
+        let mut b: Vec<Vec<f64>> = (0..n).map(|i| (0..n).map(|j| if i == j { if pb.objective.is_none() { 2.0 } else { 1.0 } } else { 0.0 }).collect()).collect();
+        let mut slopes = self.gradients(pb, &t)?;
+        for k in 0..18 {
+            self.step(note, done(k as f64 / 18.0))?;
+            let lo: Vec<f64> = t.x.iter().map(|x| (-x).max(-radius)).collect();
+            let hi: Vec<f64> = t.x.iter().map(|x| (1.0 - x).min(radius)).collect();
+            // Aim a hair inside each goal, so rounding never tips it over.
+            let need: Vec<f64> = t.c.iter().map(|c| 2e-4 - c).collect();
+            let (d, mult) = small_qp(&b, &slopes.0, &slopes.1, &need, &lo, &hi);
+            let size = d.iter().fold(0.0f64, |m, d| m.max(d.abs()));
+            if size < 2e-5 {
+                break;
+            }
+            let x: Vec<f64> = t.x.iter().zip(&d).map(|(x, d)| (x + d).clamp(0.0, 1.0)).collect();
+            let Some(new) = self.attempt(pb, &x) else {
+                radius *= 0.3;
+                continue;
+            };
+            let gain = t.merit() - new.merit();
+            if gain > 0.0 {
+                let was = std::mem::replace(&mut t, new);
+                let fresh = self.gradients(pb, &t)?;
+                if pb.objective.is_some() {
+                    update(&mut b, &was.x, &t.x, &slopes, &fresh, &mult);
+                }
+                slopes = fresh;
+                if size > 0.8 * radius {
+                    radius = (radius * 1.8).min(0.6);
+                }
+                if t.ok() && gain < 1e-6 * (1.0 + t.f.abs()) {
+                    break;
+                }
+            } else {
+                radius = size * 0.35;
+            }
+            if radius < 1e-5 {
+                break;
+            }
+        }
+        Ok(t)
     }
 
     fn find(&self, params: &[usize], objective: Option<&Objective>, goals: &[Goal]) -> Res<Answer> {
@@ -1087,7 +1244,7 @@ impl<'a> Asker<'a> {
         let head = if t.ok() {
             format!("Set {}.", params.iter().zip(&changes).map(|(i, c)| format!("{} to {} (now {})", c.0, c.2, self.show_param(*i, self.p[*i]))).collect::<Vec<_>>().join(", "))
         } else {
-            format!("I couldn't reach {} by changing {names} within {} allowed range{}. The closest I found has {}.", goal_said(false), if params.len() == 1 { "its" } else { "their" }, if params.len() == 1 { "" } else { "s" }, changes.iter().map(|c| format!("{} = {}", c.0, c.2)).collect::<Vec<_>>().join(", "))
+            format!("I found no way to reach {} by changing {names} within {} allowed range{}, in {} tries. The closest has {}.", goal_said(false), if params.len() == 1 { "its" } else { "their" }, if params.len() == 1 { "" } else { "s" }, self.runs.load(Ordering::Relaxed), changes.iter().map(|c| format!("{} = {}", c.0, c.2)).collect::<Vec<_>>().join(", "))
         };
         let mut parts = vec![Part::Table { title: "What that does".into(), head: vec!["".into(), "now".into(), "then".into(), "".into()], rows }];
         if !scan.is_empty() {
@@ -1101,6 +1258,10 @@ impl<'a> Asker<'a> {
         parts.extend(edges.into_iter().filter(|_| !t.ok() || objective.is_some()).map(Part::Text));
         let mut a = self.answer(head, parts);
         a.ok = Some(t.ok());
+        if !t.ok() {
+            a.trial.push(Check { name: "A wider search", fate: Fate::Held, text: format!("{} found nothing that works either. That is a search, not a proof that nothing would.", if params.len() == 1 { "Looking between the first tries, and closely around the best of them," } else { "The corners of the ranges, a denser spread of designs, and a walk downhill from the five most promising" }) });
+        }
+        a.found = Some(params.iter().map(|i| (*i, p[*i])).collect());
         a.changes = if t.ok() { changes } else { vec![] };
         Ok(a)
     }
@@ -1131,7 +1292,25 @@ impl<'a> Asker<'a> {
 
     // ---- fitting data ------------------------------------------------------------------------------
 
-    fn fit(&self, params: &[usize], goals: &[Goal], span: Span) -> Res<Answer> {
+    pub(crate) fn fit(&self, params: &[usize], goals: &[Goal], span: Span) -> Res<Answer> {
+        let rough = self.fit_from(params, goals, span, None)?;
+        let Some(found) = &rough.found else { return Ok(rough) };
+        // The search tolerates errors in time that clean data would show. The last stretch
+        // doesn't, or they would end up in the constants.
+        let close: Vec<f64> = found.iter().map(|f| f.1).collect();
+        let me = self.tight();
+        let fine = me.fit_from(params, goals, span, Some(&close));
+        self.owe(&me);
+        fine
+    }
+    pub(crate) fn tight(&self) -> Asker<'a> {
+        let mut me = self.at(self.p.clone());
+        me.loose = 0.04;
+        me
+    }
+
+    /// Fits from a spread of starts, or only from one that is known to be close.
+    pub(crate) fn fit_from(&self, params: &[usize], goals: &[Goal], span: Span, close: Option<&[f64]>) -> Res<Answer> {
         let prog = &self.m.c.prog;
         if goals.iter().any(|g| !matches!(g, Goal::Fits { .. })) {
             return Err(Diag::new("Fitting data can't be combined with other goals.", span).hint("Ask two questions instead: fit first, then find."));
@@ -1183,7 +1362,10 @@ impl<'a> Asker<'a> {
         self.step("Looking around", 0.05)?;
         let x0: Vec<f64> = params.iter().map(|i| ((self.p[*i] - prog.params[*i].lo) / (prog.params[*i].hi - prog.params[*i].lo)).clamp(0.0, 1.0)).collect();
         let mut starts = vec![x0];
-        starts.extend((0..12 * n).map(|k| (0..n).map(|d| halton(k + 1, d)).collect::<Vec<f64>>()));
+        match close {
+            Some(v) => starts = vec![v.iter().zip(params).map(|(v, i)| (v - prog.params[*i].lo) / (prog.params[*i].hi - prog.params[*i].lo)).collect()],
+            None => starts.extend((0..12 * n).map(|k| (0..n).map(|d| halton(k + 1, d)).collect::<Vec<f64>>())),
+        }
         let mut seen: Vec<(f64, Vec<f64>)> = each(&starts, |x| miss(x).map(|r| (cost(&r), x.clone()))).into_iter().flatten().collect();
         seen.sort_by(|a, b| a.0.total_cmp(&b.0));
         let Some((_, mut x)) = seen.into_iter().next() else { return Err(Diag::plain("Every value I tried made the world blow up.")) };
@@ -1222,10 +1404,12 @@ impl<'a> Asker<'a> {
         let mut rows = vec![];
         let mut changes = vec![];
         let mut parts = vec![];
+        let mut errors = vec![];
         for (k, i) in params.iter().enumerate() {
             let q = &prog.params[*i];
             let u = q.unit.clone().unwrap_or_else(Unit::none);
             let se = inv.as_ref().map(|v| (v[k][k] * var).sqrt() * span_of(k) / u.factor);
+            errors.push(se.unwrap_or(0.0) * u.factor);
             let shown = u.show(p[*i]);
             // As many digits as the error bar deserves.
             let digits = se.filter(|s| *s > 0.0).map_or(4, |s| ((shown.abs() / s).log10().floor() as i64 + 2).clamp(2, 8) as usize);
@@ -1270,6 +1454,8 @@ impl<'a> Asker<'a> {
         let mut a = self.answer(head, parts);
         a.changes = changes;
         a.ok = Some(true);
+        a.found = Some(params.iter().map(|i| (*i, p[*i])).collect());
+        a.errors = errors;
         Ok(a)
     }
 
@@ -1347,9 +1533,13 @@ impl<'a> Asker<'a> {
         let mut best: (Vec<u32>, f64, bool) = (vec![], before, ok);
         let mut r = base;
         let mut chosen: Vec<u32> = vec![];
+        let mut designs: Vec<(String, Vec<u32>)> = vec![];
+        let mut race: Vec<Vec<String>> = vec![];
+        let mut beaten = None;
+        let site = self.site(fi, slot, to, within, budget, objective, goals, &r)?;
         const ROUNDS: usize = 10;
         for round in 0..ROUNDS {
-            if ok && objective.is_none() {
+            if ok && objective.is_none() || objective.is_some() && goals.is_empty() {
                 break;
             }
             self.step(&format!("Placing, round {}", round + 1), 0.03 + 0.5 * round as f64 / ROUNDS as f64)?;
@@ -1475,32 +1665,96 @@ impl<'a> Asker<'a> {
                 }
             }
         } else {
-            // Trade the least useful placed cells for the most useful empty ones.
+            // Plain shapes a person would try first, and a design grown from an even spread.
+            // Whatever is best of all of them goes on to the last round.
+            let mut plain: Vec<(String, Vec<u32>, f64, bool)> = self.plain_shapes(&site, 6, 0.55)?.into_iter().map(|(n, c, s)| (n, c, s.1, s.0)).collect();
+            for (name, cells) in self.grow(&site, fi, within, budget, objective, goals, plain.first().map(|p| (p.1.as_slice(), p.2)))? {
+                let s = score(&go(&cells)?)?;
+                designs.push((name.into(), cells.clone()));
+                if s.1 > best.1 {
+                    best = (cells, s.1, s.0);
+                }
+            }
+            plain.sort_by(|a, b| b.2.total_cmp(&a.2));
+            if let Some(p) = plain.first() {
+                if p.2 > best.1 {
+                    best = (p.1.clone(), p.2, p.3);
+                }
+                designs = vec![(p.0.clone(), p.1.clone())];
+            }
+            // Trade the least useful placed cells for the most useful empty ones. Trades are
+            // compared with longer steps, and the winner is run in full.
+            let mut quick = self.at(self.p.clone());
+            quick.loose = 10.0;
+            let try_out = |cells: &[u32], tape: bool| -> Res<Run> {
+                let mut share = vec![0.0; n];
+                cells.iter().for_each(|i| share[*i as usize] = 1.0);
+                quick.run(&self.p, Opts { tape, place: Some(Arc::new(Placed { slot, share, value: vec![to; n] })), ..Default::default() })
+            };
+            let mut now = best.0.clone();
             for k in 0..8 {
-                self.step("Trading cells", 0.6 + 0.05 * k as f64)?;
-                let mut r = go(&best.0)?;
+                self.step("Trading cells", 0.88 + 0.01 * k as f64)?;
+                let mut r = try_out(&now, true)?;
+                let here = score(&r)?.1;
                 let gain = look(&mut r)?;
-                let has: std::collections::HashSet<u32> = best.0.iter().copied().collect();
-                let mut give: Vec<u32> = best.0.clone();
+                let has: std::collections::HashSet<u32> = now.iter().copied().collect();
+                let mut give: Vec<u32> = now.clone();
                 give.sort_by(|a, b| gain[*a as usize].total_cmp(&gain[*b as usize]));
                 let mut take: Vec<usize> = (0..n).filter(|i| free[*i] && !has.contains(&(*i as u32)) && gain[*i] > 0.0).collect();
                 take.sort_by(|a, b| gain[*b].total_cmp(&gain[*a]));
-                let count = (best.0.len() >> (k / 2 + 2)).max(1);
-                let pairs: Vec<(u32, usize)> = give.iter().copied().zip(take).take(count).filter(|(g, t)| gain[*g as usize] < gain[*t]).collect();
-                if pairs.is_empty() {
+                let trials = each(&[6usize, 16, 50], |part| {
+                    let count = (now.len() / part).max(1);
+                    let pairs: Vec<(u32, usize)> = give.iter().copied().zip(take.iter().copied()).take(count).filter(|(g, t)| gain[*g as usize] < gain[*t]).collect();
+                    if pairs.is_empty() {
+                        return None;
+                    }
+                    let out: std::collections::HashSet<u32> = pairs.iter().map(|p| p.0).collect();
+                    let mut c: Vec<u32> = now.iter().copied().filter(|i| !out.contains(i)).collect();
+                    c.extend(pairs.iter().map(|p| p.1 as u32));
+                    // Irregular cells differ in size, so a trade may cost a little more.
+                    while spent(&c) > budget + 1e-9 {
+                        c.pop();
+                    }
+                    let s = try_out(&c, false).and_then(|r| score(&r)).ok()?;
+                    Some((c, s.1))
+                });
+                let Some(top) = trials.into_iter().flatten().max_by(|a, b| a.1.total_cmp(&b.1)).filter(|t| t.1 > here) else { break };
+                let slight = top.1 - here < 1e-4 * here.abs();
+                now = top.0;
+                if slight {
                     break;
                 }
-                let out: std::collections::HashSet<u32> = pairs.iter().map(|p| p.0).collect();
-                let mut c: Vec<u32> = best.0.iter().copied().filter(|i| !out.contains(i)).collect();
-                c.extend(pairs.iter().map(|p| p.1 as u32));
-                let s = score(&go(&c)?)?;
-                if s.1 > best.1 {
-                    best = (c, s.1, s.0);
+            }
+            self.owe(&quick);
+            let s = score(&go(&now)?)?;
+            if s.1 > best.1 {
+                best = (now, s.1, s.0);
+            }
+        }
+        if objective.is_none() && !best.0.is_empty() {
+            // Could something plain have done the same with less?
+            let less = if best.2 { 0.95 * spent(&best.0) } else { budget };
+            let lean = Site { budget: less, ..site.clone() };
+            for (name, cells, s) in self.plain_shapes(&lean, 5, 0.92)? {
+                designs.push((name.clone(), cells.clone()));
+                if s.0 && beaten.is_none() {
+                    beaten = Some(name);
+                    best = (cells, s.1, true);
                 }
             }
+            designs.truncate(1);
         }
         let after = go(&best.0)?;
         let base = self.plain(&self.p)?;
+        if let (Some(Objective::Minimize(e, _) | Objective::Maximize(e, _)), Some((name, cells))) = (objective, designs.first()) {
+            let u = self.unit_of(e);
+            race.push(vec!["this design".into(), self.show(self.number(e, &after)?, &u)]);
+            race.push(vec![format!("best plain shape: {name}"), self.show(self.number(e, &go(cells)?)?, &u)]);
+            race.push(vec!["nothing at all".into(), self.show(self.number(e, &base)?, &u)]);
+            if best.0 == *cells {
+                beaten = Some(name.clone());
+            }
+        }
         let fu = prog.fields[fi].unit.clone().unwrap_or_else(Unit::none);
         let shown = self.show(to, &fu);
         let mut rows = vec![];
@@ -1526,14 +1780,27 @@ impl<'a> Asker<'a> {
         } else if best.2 {
             format!("Set {field} = {shown} on {:.1}% of the world ({}), as marked.", share, plural(best.0.len(), "cell"))
         } else {
-            format!("I couldn't reach {goal_text} using {:.1}% of the world. The best I found is marked.", budget * 100.0)
+            format!("I found no way to reach {goal_text} using {:.1}% of the world, in {} tries. The best I found is marked.", budget * 100.0, self.runs.load(Ordering::Relaxed))
         };
         let mut parts = vec![Part::Table { title: "What that does".into(), head: vec!["".into(), "now".into(), "then".into()], rows }];
+        let raced = !race.is_empty();
+        if raced {
+            parts.push(Part::Table { title: "Against what a person might try first, with the same amount".into(), head: vec!["".into(), String::new()], rows: race });
+        }
         if best.2 {
             parts.extend(self.slipping(goals, &after).map(Part::Warning));
         }
         let mut a = self.answer(head, parts);
         a.ok = Some(best.2);
+        if !designs.is_empty() {
+            a.trial.push(match beaten {
+                Some(name) => Check { name: "A race against plain shapes", fate: Fate::Mended, text: format!("A plain shape did better than anything I grew, so it is the answer: {name}.") },
+                None if raced => Check { name: "A race against plain shapes", fate: Fate::Held, text: format!("Bars, plates, blocks and edges of the same amount all do worse. The best of them was {}.", designs[0].0) },
+                None if best.2 => Check { name: "A race against plain shapes", fate: Fate::Held, text: "No bar, block, edge or ring does the job with 5% less.".into() },
+                None => Check { name: "A race against plain shapes", fate: Fate::Held, text: "No bar, block, edge or ring does the job with this much either. That is a search, not a proof.".into() },
+            });
+        }
+        a.designs = designs;
         a.place = Some(Place2 { field: field.into(), value: shown, placed: Arc::new(best.0.iter().map(|i| (*i as usize, to)).collect()), cells: best.0 });
         Ok(a)
     }
@@ -1553,7 +1820,7 @@ impl<'a> Asker<'a> {
                 self.step(&format!("Solving for {name}"), k as f64 / n as f64)?;
                 let sub = self.at(p.clone());
                 let a = sub.ask(q);
-                self.runs.fetch_add(sub.runs.load(Ordering::Relaxed), Ordering::Relaxed);
+                self.owe(&sub);
                 let mut row = vec![name.clone()];
                 match &a {
                     Ok(a) => {
@@ -1664,7 +1931,7 @@ impl<'a> Asker<'a> {
 }
 
 /// Evenly spread points between 0 and 1.
-fn halton(mut i: usize, d: usize) -> f64 {
+pub(crate) fn halton(mut i: usize, d: usize) -> f64 {
     let b = [2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37][d % 12];
     let (mut f, mut r) = (1.0, 0.0);
     while i > 0 {
@@ -1811,6 +2078,7 @@ impl Answer {
         json!({
             "question": self.question, "headline": self.headline, "parts": parts, "ok": self.ok, "runs": self.runs,
             "changes": self.changes.iter().map(|c| json!({"name": c.0, "value": c.1, "text": c.2})).collect::<Vec<_>>(),
+            "trial": self.verdict().map(|(f, t)| json!({"fate": f.word(), "text": t, "checks": self.trial.iter().map(|c| json!({"name": c.name, "fate": c.fate.word(), "text": c.text})).collect::<Vec<_>>()})),
             "place": self.place.as_ref().map(|p| json!({"field": p.field, "value": p.value, "to": p.placed.first().map_or(0.0, |c| c.1), "cells": p.cells})),
         })
     }
@@ -1848,6 +2116,14 @@ impl Answer {
                     out += &lines.join("\n");
                 }
                 Part::Curve { title, x, y, series, limit } => out += &plot(title, x, y, series, *limit, width.min(76)),
+            }
+        }
+        if let Some((_, t)) = self.verdict() {
+            out += &format!("\n\n{}", wrap(&t, width));
+            for c in &self.trial {
+                let mut lines = wrap(&format!("{}. {}", c.name, c.text), width.saturating_sub(10).max(30)).lines().map(str::to_string).collect::<Vec<_>>();
+                lines.iter_mut().skip(1).for_each(|l| *l = format!("          {l}"));
+                out += &format!("\n  {:<6}  {}", c.fate.word(), lines.join("\n"));
             }
         }
         if self.runs > 1 {

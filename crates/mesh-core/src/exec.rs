@@ -206,6 +206,10 @@ impl Mem {
     pub fn forget(&mut self) {
         self.solvers.values_mut().for_each(|s| s.last.fill(0.0));
     }
+    /// Iterations of all the solvers since the start.
+    pub fn iterations(&self) -> usize {
+        self.solvers.values().map(|s| s.total).sum()
+    }
     pub fn swap(&mut self, a: Buf, b: Buf) {
         self.ptr.swap(a as usize, b as usize);
     }

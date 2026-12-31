@@ -40,6 +40,10 @@ pub struct Opts {
     /// Total up the terms of these budgets.
     pub budget: bool,
     pub stop: Option<Arc<dyn Fn(f64) -> bool + Send + Sync>>,
+    /// Steps this many times shorter than usual (0: as usual), to see what the steps do to an answer.
+    pub fine: f64,
+    /// Errors in time this many times larger than usual (0: as usual), for a first look.
+    pub loose: f64,
 }
 
 #[derive(Clone)]
@@ -83,6 +87,8 @@ pub struct Run {
     pub steady: bool,
     opts: Opts,
     try_dt: f64,
+    /// The lowest and highest value each moving buffer has had, for judging errors against.
+    seen: Vec<(f64, f64)>,
     look: usize,
     next_look: usize,
     /// For each budget: (at the start, at the end, each term's total).
@@ -112,6 +118,15 @@ pub struct Pick {
 pub const SAMPLES: usize = 200;
 
 impl Model {
+    /// What one step costs, in units of a cell with twenty operations: so that budgets mean the
+    /// same for a plain rule as for one with shapes, sines and limiters.
+    pub fn per_step(&self) -> f64 {
+        let l = &self.l;
+        let count = |ops: &[StepOp]| ops.iter().map(|o| if let StepOp::Kernel { k, .. } = o { l.kernels[*k].ops.len() } else { 0 }).sum::<usize>();
+        let ops = 2 * (count(&l.refresh) + count(&l.explicit)) + l.implicit.as_ref().map_or(0, |i| count(i));
+        l.grid.count() as f64 * (ops as f64 / 20.0).max(1.0) + 1500.0
+    }
+
     pub fn new(c: Checked, backend: Arc<dyn Backend>) -> Result<Arc<Model>, Diag> {
         let l = lower(&c)?;
         if l.p0.len() > u16::MAX as usize || l.bufs.len() * 2 > u16::MAX as usize {
@@ -135,6 +150,25 @@ impl Model {
         let m = Model { c, l, backend, code, back: OnceLock::new(), rows, nbr, geo: OnceLock::new(), geo_moves, history: if cfg!(target_arch = "wasm32") { 160 << 20 } else { 700 << 20 } };
         m.geometry(&m.l.p0)?;
         Ok(Arc::new(m))
+    }
+
+    /// The same world on cells `by` times smaller (or larger, below 1). None if that doesn't
+    /// come out in whole cells.
+    pub fn refined(&self, by: f64) -> Option<Result<Arc<Model>, Diag>> {
+        let mut c = self.c.clone();
+        match &mut c.prog.space {
+            Space::Grid { n, .. } => {
+                for v in n.iter_mut() {
+                    let new = *v as f64 * by;
+                    if new < 4.0 || (new - new.round()).abs() > 1e-9 {
+                        return None;
+                    }
+                    *v = new.round() as usize;
+                }
+            }
+            Space::Cells { n, .. } => *n = ((*n as f64 * by * by).round() as usize).max(16),
+        }
+        Some(Model::new(c, self.backend.clone()))
     }
 
     pub fn params(&self) -> Vec<f64> {
@@ -287,6 +321,7 @@ impl Run {
             steady: false,
             opts,
             try_dt: 0.0,
+            seen: vec![],
             look: 4,
             next_look: 1,
             budgets: vec![],
@@ -338,6 +373,10 @@ impl Run {
 
     // ---- how to step --------------------------------------------------------------------
 
+    fn fine(&self) -> f64 {
+        if self.opts.fine > 0.0 { self.opts.fine } else { 1.0 }
+    }
+
     fn limit(&mut self, implicit: bool) -> Result<f64, Diag> {
         let m = self.m.clone();
         let l = &m.l;
@@ -360,7 +399,7 @@ impl Run {
             }
             dt = dt.min(lim);
         }
-        Ok(dt * if b.varies { 0.8 } else { 0.9 })
+        Ok(dt * if b.varies { 0.8 } else { 0.9 } / self.fine())
     }
 
     fn choose(&mut self) -> Result<(), Diag> {
@@ -368,16 +407,20 @@ impl Run {
         let l = &m.l;
         let spec = &m.c.prog.run;
         let explicit = self.limit(false)?;
-        let coarse = self.end / 400.0;
+        let ease = self.opts.loose.max(1.0).sqrt();
+        let coarse = self.end / 400.0 / self.fine() * ease;
         // Reactions that speed themselves up need their error watched; plain spreading does not.
-        let lively = spec.solver == Solver::Auto && l.bounds.varies && !l.leapfrog && !spec.steady && spec.dt.is_none();
+        // Where few steps would do, watching the error costs next to nothing, and plain steps
+        // would leave a bias of their own size in every answer.
+        let few = self.end / explicit.min(coarse) < 2000.0 * self.fine();
+        let lively = spec.solver == Solver::Auto && (l.bounds.varies || few) && !l.leapfrog && !spec.steady && spec.dt.is_none();
         let mut me = Method { limit: explicit, precise: spec.solver == Solver::Precise || lively, implicit: false };
         if l.implicit.is_some() && spec.solver != Solver::Euler {
             let other = self.limit(true)?;
             let (a, b) = (self.end / explicit.min(coarse), self.end / other.min(coarse));
             // An implicit step costs about as much as this many explicit ones.
             let cost = if l.grid.dims == 1 { 25.0 } else { 40.0 } * if l.leapfrog { 1.0 } else { 3.0 };
-            if a > cost * b.max(200.0) || spec.steady && a > 10.0 * b {
+            if a > cost * b.max(200.0 / ease) || spec.steady && a > 10.0 * b {
                 me.implicit = true;
                 me.limit = other;
                 me.precise |= !l.leapfrog && !spec.steady;
@@ -458,12 +501,20 @@ impl Run {
         self.plain(s.t, s.dt / 2.0)?;
         self.plain(s.t + s.dt / 2.0, s.dt / 2.0)?;
         let len = self.m.l.grid.len;
-        let tol = self.m.c.prog.run.tolerance;
+        // The error of a step goes with its square.
+        let loose = if self.opts.loose > 0.0 { self.opts.loose } else { 1.0 };
+        let tol = self.m.c.prog.run.tolerance * loose / self.fine().powi(2);
         let mut worst: f64 = 0.0;
-        for (k, (s, _)) in self.moving().into_iter().enumerate() {
+        let moving = self.moving();
+        self.seen.resize(moving.len(), (f64::INFINITY, f64::NEG_INFINITY));
+        for (k, (s, _)) in moving.into_iter().enumerate() {
             let v = self.mem.slice(s as usize, len);
             let a = &big[k * len..(k + 1) * len];
-            let (mut lo, mut hi, mut e) = (f64::INFINITY, f64::NEG_INFINITY, 0.0f64);
+            let was = &old[k * len..(k + 1) * len];
+            // A field that is the same everywhere still has a range over time.
+            let (mut lo, mut hi) = was.iter().fold(self.seen[k], |(lo, hi), v| (lo.min(*v), hi.max(*v)));
+            self.seen[k] = (lo, hi);
+            let mut e = 0.0f64;
             for (v, a) in v.iter_mut().zip(a) {
                 lo = lo.min(*v);
                 hi = hi.max(*v);
@@ -491,7 +542,7 @@ impl Run {
             let left = goal - self.t;
             let mut cap = self.method.limit;
             if let Some(f) = fixed {
-                cap = cap.min(f);
+                cap = cap.min(f / self.fine());
             }
             if !(cap > 0.0) || self.end / cap > 2e8 {
                 return Err(blew_up(self.t));
@@ -595,10 +646,11 @@ impl Run {
             self.steady = worst < 2e-6 && k > 8;
             self.done = self.steady || self.t >= self.end;
         } else {
-            let goal = if k >= SAMPLES { self.end } else { self.end * k as f64 / SAMPLES as f64 };
+            let n = ((SAMPLES as f64 / self.opts.loose.max(1.0).sqrt()) as usize).max(40);
+            let goal = if k >= n { self.end } else { self.end * k as f64 / n as f64 };
             self.step_to(goal)?;
             self.sample()?;
-            self.done = k >= SAMPLES;
+            self.done = k >= n;
         }
         if self.sum_check() {
             return Err(blew_up(self.t));
@@ -652,6 +704,12 @@ impl Run {
 
     pub fn steps(&self) -> usize {
         self.steps.len()
+    }
+    /// What the run has cost, counted in cells updated, so that it is the same on every machine.
+    pub fn work(&self) -> f64 {
+        // One iteration of a solver goes over all cells some fifteen times.
+        let n = self.m.l.grid.count() as f64;
+        self.steps.len() as f64 * self.m.per_step() + self.mem.iterations() as f64 * (15.0 * n + 1500.0)
     }
     pub fn p(&self) -> &[f64] {
         &self.mem.p
@@ -754,11 +812,11 @@ impl Run {
         l.grid.compact(self.mem.get(l.slots[s].state, l.grid.len))
     }
 
-    /// What a slot held at the very start, for a run that kept its history.
+    /// What a slot held at the very start, for a run that kept its history or hasn't begun.
     pub fn slot_start(&self, s: usize) -> Vec<f64> {
         let l = &self.m.l;
         let len = l.grid.len;
-        match self.moving().iter().position(|(b, _)| *b == l.slots[s].state) {
+        match self.moving().iter().position(|(b, _)| *b == l.slots[s].state).filter(|_| !self.snaps.is_empty()) {
             Some(k) => l.grid.compact(&self.snaps[0].1[k * len..(k + 1) * len]),
             None => self.slot(s),
         }

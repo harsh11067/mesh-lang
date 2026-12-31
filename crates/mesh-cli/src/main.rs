@@ -2,6 +2,7 @@
 
 mod build;
 mod lsp;
+mod mcp;
 mod repl;
 mod session;
 
@@ -18,13 +19,16 @@ MESH: describe a world, run it, and ask it questions.
   mesh new NAME              write a first program to start from
   mesh run FILE              run it, show it, and answer its questions
   mesh ask FILE \"QUESTION\"   ask one more question, such as \"why desk\"
+  mesh challenge FILE \"QUESTION\"
+                             ask it, and do everything to break the answer
   mesh repl FILE             keep a world open and talk to it
   mesh check FILE...         look for mistakes without running
   mesh test FILE...          check every \"expect\" line
-  mesh build FILE [-o OUT]   make a program that runs on its own
+  mesh build FILE [-o OUT]   make one file that runs this world anywhere
   mesh emit KIND FILE        print what the compiler makes of it:
                              ast, ir, adjoint, clif, llvm, wasm
   mesh lsp                   talk to an editor (language server)
+  mesh mcp                   talk to an assistant (MCP server)
 
 Options for run and ask:
   --set NAME=VALUE           change a parameter, in its own unit
@@ -34,6 +38,8 @@ Options for run and ask:
   --frames N                 with --save .png or .vtk: write N moments
   --quiet                    no picture, no curves; answers only
   --no-ask                   leave the program's questions alone
+  --trust                    don't try to break the answers
+  --challenge                try everything to break them, whatever it costs
   --backend NAME             jit (default), llvm (slower to start, faster to
                              run) or interp (slow and simple)
 ";
@@ -54,11 +60,13 @@ fn main() {
     match args.first().map(String::as_str) {
         Some("run") => run(rest, None),
         Some("ask") => ask(rest),
+        Some("challenge") => ask(rest.into_iter().chain(["--challenge".to_string()]).collect()),
         Some("check") => check(rest),
         Some("test") => test(rest),
         Some("emit") => emit(rest),
         Some("repl") => repl::start(Opts::read(rest)),
         Some("lsp") => lsp::serve(),
+        Some("mcp") => mcp::serve(),
         Some("new") => new(rest),
         Some("build") => build::make(rest),
         Some("version" | "--version" | "-V") => println!("mesh {}", mesh_core::VERSION),
@@ -79,6 +87,7 @@ pub struct Opts {
     pub no_ask: bool,
     pub backend: String,
     pub out: Option<String>,
+    pub effort: Option<f64>,
 }
 
 impl Opts {
@@ -102,6 +111,8 @@ impl Opts {
                 "--frames" => o.frames = next().parse().unwrap_or_else(|_| fail("--frames needs a whole number.")),
                 "--quiet" | "-q" => o.quiet = true,
                 "--no-ask" => o.no_ask = true,
+                "--trust" => o.effort = Some(0.0),
+                "--challenge" => o.effort = Some(mesh_core::challenge::ALL),
                 "--backend" => o.backend = next(),
                 "--llvm" => o.backend = "llvm".into(),
                 "-o" | "--out" => o.out = Some(next()),
@@ -296,7 +307,8 @@ fn test(args: Vec<String>) {
                         said = format!("{e}\n");
                     }
                     Ok(m) => {
-                        let s = Session::with(m, &o);
+                        let mut s = Session::with(m, &o);
+                        s.effort = o.effort.unwrap_or(0.0);
                         for q in s.m.c.prog.questions.iter().filter(|q| matches!(q.ask, Ask::Expect { .. })) {
                             match s.try_ask(q) {
                                 Ok(a) if a.ok == Some(true) => held += 1,

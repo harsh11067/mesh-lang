@@ -45,6 +45,7 @@ impl Ty {
     }
 }
 
+#[derive(Clone)]
 pub struct Checked {
     pub prog: Program,
     pub syms: HashMap<String, Sym>,

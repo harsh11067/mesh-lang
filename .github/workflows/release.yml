@@ -23,7 +23,19 @@ jobs:
           rm -f mesh-${{ matrix.name }}/*.d mesh-${{ matrix.name }}/*.pdb
           cp -r examples LICENSE README.md mesh-${{ matrix.name }}/
           tar czf mesh-${{ matrix.name }}.tar.gz mesh-${{ matrix.name }}
+          if [ "$RUNNER_OS" = Windows ]; then 7z a -bd mesh-${{ matrix.name }}.zip mesh-${{ matrix.name }}; fi
+      - uses: actions/upload-artifact@v4
+        with: { name: "mesh-${{ matrix.name }}", path: "mesh-${{ matrix.name }}.*", if-no-files-found: error }
+  # One list of checksums over everything, so that a download can be checked before it is run.
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { path: out, merge-multiple: true }
+      - run: cd out && sha256sum mesh-* > SHA256SUMS && cat SHA256SUMS && sha256sum -c SHA256SUMS
       - run: gh release create "$GITHUB_REF_NAME" --generate-notes || true
         env: { GH_TOKEN: "${{ github.token }}" }
-      - run: gh release upload "$GITHUB_REF_NAME" mesh-${{ matrix.name }}.tar.gz --clobber
+      - run: gh release upload "$GITHUB_REF_NAME" out/* --clobber
         env: { GH_TOKEN: "${{ github.token }}" }

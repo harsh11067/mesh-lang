@@ -45,6 +45,8 @@ pub fn compile(file: &str, text: Option<String>, b: Arc<dyn Backend>) -> Result<
 pub struct Session {
     pub m: Arc<Model>,
     pub p: Vec<f64>,
+    /// How hard to try to break each answer: 0 for not at all.
+    pub effort: f64,
 }
 
 impl Session {
@@ -53,7 +55,7 @@ impl Session {
     }
 
     pub fn with(m: Arc<Model>, o: &Opts) -> Session {
-        let mut s = Session { p: m.params(), m };
+        let mut s = Session { p: m.params(), m, effort: o.effort.unwrap_or(mesh_core::challenge::USUAL) };
         if let Some(n) = &o.scenario {
             let Some(_) = s.prog().scenarios.iter().find(|q| &q.name == n) else {
                 fail(&format!("There is no scenario called \"{n}\".{}", if s.prog().scenarios.is_empty() { " This program has none.".into() } else { format!(" There is {}.", s.prog().scenarios.iter().map(|s| s.name.as_str()).collect::<Vec<_>>().join(", ")) }))
@@ -125,7 +127,8 @@ impl Session {
             }
             false
         };
-        let a = Asker::new(self.m.clone(), self.p.clone(), &tell).ask(q);
+        let k = Asker::new(self.m.clone(), self.p.clone(), &tell);
+        let a = if self.effort > 0.0 { k.ask_hard(q, self.effort) } else { k.ask(q) };
         if live {
             eprint!("\r\x1b[2K");
         }

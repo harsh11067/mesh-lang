@@ -28,7 +28,10 @@ export type Part =
   | { kind: "table"; title: string; head: string[]; rows: string[][] }
   | { kind: "curve"; title: string; x: string; y: string; limit: number | null; series: { name: string; dots: boolean; points: [number, number][] }[] };
 export type Placed = { field: string; value: string; to: number; cells: number[] };
+export type Fate = "held" | "mended" | "broke" | "open";
+export type Trial = { fate: Fate; text: string; checks: { name: string; fate: Fate; text: string }[] };
 export type Answer = {
+  trial: Trial | null;
   question: string; headline: string; parts: Part[]; ok: boolean | null; runs: number; plain: string;
   changes: { name: string; value: number; text: string }[]; place: Placed | null; trail: number;
 };
@@ -160,6 +163,12 @@ export class Engine {
     const a = this.json<Answer & { error?: Problem }>();
     if (a.error) return { error: a.error };
     return { answer: a, trail: a.trail ? new Float32Array(this.x.memory.buffer, this.x.mesh_trail(), a.trail).slice() : null };
+  }
+  /** Tries to break the latest answer; `all` spares no cost. */
+  challenge(all: boolean): Answer | null {
+    this.x.mesh_challenge(all ? 1 : 0);
+    const a = this.json<(Answer & { error?: Problem }) | null>();
+    return a && !a.error ? a : null;
   }
   code(kind: "ir" | "adjoint" | "llvm" | "wasm"): Uint8Array {
     this.give("mesh_code", kind);

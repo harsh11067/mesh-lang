@@ -57,6 +57,7 @@ export class Job {
   ask(text: string, values: number[], question: string) {
     return this.request<{ answer: Answer; trail: Float32Array | null } | { error: Problem }>({ do: "ask", text, values, question });
   }
+  challenge(all: boolean) { return this.request<Answer | null>({ do: "challenge", all }); }
   run(run: number, values: number[], place: Placed | null) { return this.send({ do: "run", run, values, place }); }
   end() {
     this.dead = true;

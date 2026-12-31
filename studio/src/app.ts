@@ -1,4 +1,4 @@
-import { answer } from "./answers.ts";
+import { answer, type Drawn } from "./answers.ts";
 import { Strips, type Track } from "./charts.ts";
 import { Job, offsets } from "./client.ts";
 import { Editor } from "./editor.ts";
@@ -468,6 +468,7 @@ function ask(q: string, instead?: HTMLElement) {
   asked = asked.filter((a) => a.el.isConnected);
   document.querySelector<HTMLElement>("main")!.dataset.asked = "1";
   let job: Job | null = null, ended = false;
+  let drawn: Drawn | null = null;
   const again = () => { body.replaceChildren(h("button", { class: "small", onclick: () => ask(q, el) }, "Ask again")); };
   const finish = () => { if (!ended) { ended = true; busy--; job?.end(); queue.shift()?.(); } };
   stop.onclick = () => { if (!job) { queue.splice(queue.indexOf(go), 1); return again(); } finish(); again(); };
@@ -475,27 +476,44 @@ function ask(q: string, instead?: HTMLElement) {
     busy++;
     job = new Job();
     const from = performance.now();
-    job.on = (e) => { if (e.on === "progress") { bar.value = e.done; const t = (performance.now() - from) / 1000; note.textContent = e.note + (t > 5 && e.done > 0.15 ? `, about ${Math.max(1, Math.round((t / e.done) * (1 - e.done)))} s left` : ""); } };
+    job.on = (e) => { if (e.on === "progress") { if (drawn) return drawn.trying(e.note, e.done); bar.value = e.done; const t = (performance.now() - from) / 1000; note.textContent = e.note + (t > 5 && e.done > 0.15 ? `, about ${Math.max(1, Math.round((t / e.done) * (1 - e.done)))} s left` : ""); } };
     try {
       const r = await job.ask(at, was, q);
       if ("error" in r) body.replaceChildren(h("p", { class: "warning" }, r.error.message), ...(r.error.hint ? [h("p", {}, r.error.hint)] : []));
-      else settle(el, body, r.answer, r.trail, w, at, was);
+      else {
+        // The answer first, then the attempt to break it.
+        drawn = settle(el, body, r.answer, r.trail, w, at, was, () => harder());
+        drawn.trying("", 0);
+        drawn.tried(await job.challenge(false));
+      }
     } catch (e) {
-      if (!ended) body.replaceChildren(h("p", { class: "warning" }, `MESH itself broke on this question. ${(e as Error).message.slice(0, 200)}`));
+      if (drawn) (drawn as Drawn).tried(null);
+      else if (!ended) body.replaceChildren(h("p", { class: "warning" }, `MESH itself broke on this question. ${(e as Error).message.slice(0, 200)}`));
     }
     finish();
+  };
+  const harder = async () => {
+    const hard = new Job(), d = drawn!;
+    hard.on = (e) => { if (e.on === "progress") d.trying(e.note, e.done); };
+    d.trying("Asking again", 0);
+    try {
+      const r = await hard.ask(at, was, q);
+      d.tried("error" in r ? null : await hard.challenge(true));
+    } catch { d.tried(null); }
+    hard.end();
   };
   if (busy < Math.max(1, Math.min(3, (navigator.hardwareConcurrency || 2) - 1))) void go();
   else queue.push(go);
 }
 
-function settle(el: HTMLElement, body: HTMLElement, a: Answer, trail: Float32Array | null, w: World, at: string, was: number[]) {
+function settle(el: HTMLElement, body: HTMLElement, a: Answer, trail: Float32Array | null, w: World, at: string, was: number[], harder: () => void): Drawn {
   const o = offsets(at), fresh = () => source === at;
   const causes = a.parts.find((p) => p.kind === "bars");
   const onLines = () => {
     if (causes?.kind === "bars" && fresh()) editor.causes(causes.bars.filter((b) => b.file === 0 && b.from !== null).map((b) => ({ from: o.toPage(b.from!), to: o.toPage(b.to!), share: b.share, note: `without it ${b.text}${causes.unit ? " " + causes.unit : ""}` })));
   };
-  body.replaceWith(answer(a, {
+  const drawn = answer(a, {
+    challenge: harder,
     line: (b: Bar | null) => fresh() && editor.glow(b && b.from !== null ? [o.toPage(b.from), o.toPage(b.to!)] : null),
     use: (x) => { before = film?.done ? film.track : before; for (const c of x.changes) { const i = world!.params.findIndex((p) => p.name === c.name); if (i >= 0) set(i, c.value); } head = 1e9; rerun(el); },
     write: (x) => writeIn(x.changes.map((c) => [c.name, c.value] as const)),
@@ -505,7 +523,8 @@ function settle(el: HTMLElement, body: HTMLElement, a: Answer, trail: Float32Arr
       if (on) { playing = false; head = Math.max(0, (film?.frames.length ?? 1) - 1); toast("Where the colour is gone, nothing that happened there mattered. Drag back through time to see where the rest came from."); }
       refresh();
     } : null,
-  }));
+  });
+  body.replaceWith(drawn.el);
   void was;
   onLines();
   el.addEventListener("focusin", onLines);
@@ -515,6 +534,7 @@ function settle(el: HTMLElement, body: HTMLElement, a: Answer, trail: Float32Arr
     el.classList.add("old");
     el.querySelector("h3")!.append(h("button", { class: "small stale", onclick: () => { el.classList.remove("old"); ask(el.dataset.q!, el); } }, "Ask again"));
   } });
+  return drawn;
 }
 $("ask").onsubmit = (e) => {
   e.preventDefault();
@@ -610,7 +630,7 @@ $("under").onclick = async () => {
   const kinds: ["ir" | "adjoint" | "llvm" | "wasm", string, string][] = [
     ["ir", "Kernels", "Your rules, as the small loops MESH compiles. Each is one pass over the cells."],
     ["adjoint", "Backwards", "The same loops, differentiated: they carry influence back through time, which is how questions are answered."],
-    ["llvm", "LLVM", "What \"mesh run --llvm\" gives to LLVM to optimise for your processor."],
+    ["llvm", "LLVM", "What \"mesh run --backend llvm\" gives to LLVM to optimise for your processor."],
     ["wasm", "WebAssembly", "What is running in this page right now."],
   ];
   const pre = h("pre", { tabindex: "0" }), note = h("p", { class: "lead" });

@@ -13,6 +13,7 @@ export type Ask =
   | { do: "palette"; id: number; name: string }
   | { do: "run"; run: number; values: number[]; place: Placed | null }
   | { do: "stop" }
+  | { do: "challenge"; id: number; all: boolean }
   | { do: "ask"; id: number; text: string; values: number[]; question: string };
 
 let engine: Engine;
@@ -89,6 +90,7 @@ onmessage = async (e: MessageEvent<Ask>) => {
         if (current === m.run) await run(m.run, m.values, m.place);
         return;
       }
+      case "challenge": return say({ on: "reply", id: m.id, value: engine.challenge(m.all) });
       case "ask": {
         const w = engine.open(m.text);
         if (!w.ok) return say({ on: "reply", id: m.id, value: { error: w.problems[0] } });

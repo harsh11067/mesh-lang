@@ -6,7 +6,8 @@
 
 #![allow(clippy::missing_safety_doc)]
 
-use mesh_core::ask::Asker;
+use mesh_core::ask::{Answer, Asker};
+use mesh_core::ast::Question;
 use mesh_core::grid::Grid;
 use mesh_core::kir::Kernel;
 use mesh_core::model::{Opts, Placed};
@@ -63,6 +64,8 @@ struct State {
     place: Option<Arc<Placed>>,
     out: Vec<u8>,
     trail: Vec<f32>,
+    /// The latest question, its answer and what that cost, until someone tries to break it.
+    asked: Option<(Question, Answer, (usize, u64))>,
 }
 
 thread_local!(static S: RefCell<State> = RefCell::new(State::default()));
@@ -305,6 +308,25 @@ pub unsafe extern "C" fn mesh_palette(p: *const u8, n: usize) {
     with(|s| s.out = t);
 }
 
+fn tell(note: &str, done: f64) -> bool {
+    unsafe { mesh_progress(note.as_ptr(), note.len(), done) };
+    false
+}
+
+/// Tries to break the latest answer. The world has to be set as it was then.
+#[no_mangle]
+pub extern "C" fn mesh_challenge(all: i32) {
+    let Some((q, mut a, cost)) = with(|s| s.asked.clone()) else { return say(Value::Null) };
+    let k = with(|s| Asker::new(s.m.clone().unwrap(), s.p.clone(), &tell));
+    k.resume(cost);
+    if let Err(d) = k.challenge(&q, &mut a, if all != 0 { challenge::ALL } else { challenge::USUAL }) {
+        return say(json!({"error": ide::diagnostic(&d, "error")}));
+    }
+    let mut v = a.json();
+    v["plain"] = json!(a.text(88));
+    say(v);
+}
+
 /// Answers questions about the world as it is set now.
 #[no_mangle]
 pub unsafe extern "C" fn mesh_ask(p: *const u8, n: usize) {
@@ -319,15 +341,13 @@ pub unsafe extern "C" fn mesh_ask(p: *const u8, n: usize) {
     if let Err(d) = check::check_questions(&m.c, &mut q) {
         return bad(&d);
     }
-    let tell = |note: &str, done: f64| {
-        unsafe { mesh_progress(note.as_ptr(), note.len(), done) };
-        false
-    };
-    match Asker::new(m.clone(), p, &tell).ask(&q[0]) {
+    let k = Asker::new(m.clone(), p, &tell);
+    match k.ask(&q[0]) {
         Err(d) => bad(&d),
         Ok(mut a) => {
             let mut v = a.json();
             v["plain"] = json!(a.text(88));
+            with(|s| s.asked = Some((q.swap_remove(0), a.clone(), k.cost())));
             let trail = a.trail.take().map(|t| t.concat()).unwrap_or_default();
             v["trail"] = json!(trail.len());
             with(|s| s.trail = trail);

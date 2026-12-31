@@ -1,14 +1,18 @@
 # The seabed drops, the water follows, and the wave slows down and grows
 # as the sea gets shallow. An island stands in the way.
+#
+# An earlier version began with a sharp-edged step of water, and MESH broke its own
+# answers about it: no grid can carry waves that short. The sea smooths them, and so
+# does this swell.
 world Tsunami
 space grid 160 x 100 size 320 km x 200 km
 
 vector flow [m/s] = (0, 0)
-field  height [m] = 0
+field  height [m] = quake * exp(-((x - 50 km)^2 + (y - 110 km)^2) / (30 km)^2)
 
 param g     [m/s^2] = 9.81  from 1 to 20
 param depth [m]     = 3000  from 500 to 6000
-param shelf [m]     = 60    from 20 to 400
+param shelf [m]     = 120   from 20 to 400
 param quake [m]     = 3     from 0 to 10
 param drag  [1/s]   = 1e-5  from 0 to 1e-3
 
@@ -17,12 +21,10 @@ let sea = shelf + (depth - shelf) * clamp((260 km - x) / 160 km, 0, 1)
 flow'   = -g * grad(height) - drag * flow
 height' = -div(sea * flow)
 
-start height = quake in circle(50 km, 110 km, 16 km)
-
 wall circle(190 km, 90 km, 11 km)
 wall outside(circle(150 km, 100 km, 175 km)) and rect(290 km, 0, 320 km, 200 km)
 
-watch harbour = highest height in rect(272 km, 80 km, 285 km, 120 km)
+watch harbour = average height in rect(265 km, 80 km, 285 km, 120 km)
 watch energy [m^4] = total height^2
 
 show height as wave
@@ -30,4 +32,4 @@ run 90 min
 
 why highest harbour
 when harbour > 0.3 m
-find quake so highest harbour < 1 m
+find quake so highest harbour < 0.5 m

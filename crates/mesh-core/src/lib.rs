@@ -5,6 +5,8 @@
 //! backwards in time; [`ask`] answers questions about what happened and what would change it.
 
 pub mod ask;
+pub mod challenge;
+mod design;
 pub mod ast;
 pub mod check;
 pub mod diag;
