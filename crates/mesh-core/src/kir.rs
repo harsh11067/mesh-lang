@@ -460,8 +460,9 @@ pub fn gradient(b: &mut Build, outputs: &[(Id, Id)]) -> Vec<(Id, Id)> {
 /// The kernel that carries influence backwards through `k`: it reads the influence on what
 /// `k` stored, and adds to the influence on everything `k` loaded.
 ///
-/// A kernel that writes into a buffer it also reads (ghost cells filled from the interior)
-/// replaces what was there, so the influence it has consumed is cleared.
+/// A kernel that writes over something (a buffer it also reads, or cells to the side of the
+/// one it visits, which is how ghost cells are filled) replaces what was there, so the
+/// influence it has consumed is cleared. Without that, what a side is held at counts twice.
 pub fn reverse(k: &Kernel, w: &Wiring) -> Option<Kernel> {
     let mut b = Build::default();
     for op in &k.ops {
@@ -475,7 +476,7 @@ pub fn reverse(k: &Kernel, w: &Wiring) -> Option<Kernel> {
             outs.push((s.node, seed));
         }
     }
-    let in_place: Vec<(Buf, At)> = k.stores.iter().filter(|s| k.ops.iter().any(|o| matches!(o, Op::Load(b, _) if *b == s.buf))).filter_map(|s| (w.adj)(s.buf).map(|a| (a, s.at))).collect();
+    let in_place: Vec<(Buf, At)> = k.stores.iter().filter(|s| k.ops.iter().any(|o| matches!(o, Op::Load(b, _) if *b == s.buf)) || k.stores.iter().any(|t| t.buf == s.buf && !matches!(t.at, At::Off([0, 0, 0])))).filter_map(|s| (w.adj)(s.buf).map(|a| (a, s.at))).collect();
     for (a, at) in in_place {
         let z = b.num(0.0);
         b.store(a, at, Mode::Set, z);

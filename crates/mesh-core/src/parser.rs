@@ -122,6 +122,18 @@ impl Parser<'_> {
         }
         self.fail(format!("I expected \"{s}\" here{}{why}, but found {}.", if why.is_empty() { "" } else { " " }, describe(self.peek())))
     }
+    /// The bracket that ends what `open` began. Line breaks don't count inside brackets, so a
+    /// forgotten one is noticed far too late; the message goes back to where it was opened.
+    fn close(&mut self, open: Span) -> Res<Span> {
+        if !self.is(")") {
+            let (a, b) = (self.prev_span().end as usize, self.peek().span.start as usize);
+            let broke = self.prog.sources.get(open.file as usize).and_then(|s| s.text.get(a..b)).is_none_or(|g| g.contains('\n'));
+            if broke || self.peek().t == T::Eof {
+                return Err(Diag::new("This bracket is never closed.", open).hint("Add \")\" where it should end."));
+            }
+        }
+        self.eat(")", "to close the brackets")
+    }
     fn name(&mut self, what: &str) -> Res<Tok> {
         if self.peek().t == T::Name {
             return Ok(self.next());
@@ -354,11 +366,12 @@ impl Parser<'_> {
             return Ok(Expr { k: EK::Num(v, u), span: t.span.to(self.prev_span()) });
         }
         if self.try_eat("(") {
+            let open = self.prev_span();
             let mut v = vec![self.expr()?];
             while self.try_eat(",") {
                 v.push(self.expr()?);
             }
-            let c = self.eat(")", "to close the brackets")?;
+            let c = self.close(open)?;
             let span = t.span.to(c);
             return Ok(if v.len() == 1 { Expr { k: v.pop().unwrap().k, span } } else { Expr { k: EK::Vec(v), span } });
         }
@@ -385,6 +398,7 @@ impl Parser<'_> {
         }
         if self.is("(") {
             self.p += 1;
+            let open = self.prev_span();
             let mut v = vec![];
             if !self.is(")") {
                 v.push(self.expr()?);
@@ -392,7 +406,7 @@ impl Parser<'_> {
                     v.push(self.expr()?);
                 }
             }
-            let c = self.eat(")", "to close the brackets")?;
+            let c = self.close(open)?;
             return Ok(Expr { k: EK::Call(t.s, v), span: t.span.to(c) });
         }
         let mut primes = 0;
@@ -456,8 +470,9 @@ impl Parser<'_> {
             return Ok(Shape::Outside(Box::new(self.shape_one()?)));
         }
         if self.try_eat("(") {
+            let open = self.prev_span();
             let s = self.shape()?;
-            self.eat(")", "to close the brackets")?;
+            self.close(open)?;
             return Ok(s);
         }
         let n = self.name("a shape (circle, rect, line, box or sphere)")?;

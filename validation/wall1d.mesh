@@ -1,0 +1,20 @@
+# Wool of a thickness that ends in the middle of a cell. Resistances add exactly:
+# R = 0.2/0.72 + 0.0537/0.038 = 1.690936 m^2 K/W for these materials, whatever the grid.
+world Wall
+material stone: k = 0.72 W/m/K, rho = 1900 kg/m^3, cp = 840 J/kg/K
+material wool: k = 0.038 W/m/K, rho = 60 kg/m^3, cp = 840 J/kg/K
+space grid 31 size 0.2537 m
+
+field heat [degC] = 10
+param thick [cm] = 5.37 from 1 to 20
+fill stone
+fill wool in rect(0.1, 0.1 + thick)
+
+heat' = spread(heat, k) / (rho * cp)
+hold heat = 20 degC at left
+hold heat = 0 degC at right
+
+watch flux [W/m^2] = average -k * grad(heat).x in rect(0.02, 0.08)
+run until steady
+
+expect flux = 11.8278 W/m^2 +- 0.001 W/m^2

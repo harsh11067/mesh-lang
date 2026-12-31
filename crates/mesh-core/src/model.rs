@@ -586,7 +586,7 @@ impl Run {
                 }
                 worst = worst.max(d / (hi - lo).max(hi.abs() * 1e-6).max(1e-12));
             }
-            self.steady = worst < 1e-4 && k > 8;
+            self.steady = worst < 2e-6 && k > 8;
             self.done = self.steady || self.t >= self.end;
         } else {
             let goal = if k >= SAMPLES { self.end } else { self.end * k as f64 / SAMPLES as f64 };

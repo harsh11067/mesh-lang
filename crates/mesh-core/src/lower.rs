@@ -475,19 +475,32 @@ impl<'a> Lower<'a> {
         let h = self.grid.h;
         let v = |l: &mut Self, v: &'a [Expr]| -> Res<Vec<Id>> { v.iter().map(|e| l.scalar(e, Pos::C(HERE))).collect() };
         let pos = |l: &mut Self, d: u8| l.geo(Geo::Pos(d), HERE);
+        // From 0 to 1. An edge that lies exactly between two cells is about to leave one and to
+        // enter the other; which happens depends on the way it moves. Each counts half there, so
+        // that the slope is the average of both ways instead of an accident of rounding.
         let ramp = |l: &mut Self, a: Id| {
-            let (z, o) = (l.b.num(0.0), l.b.num(1.0));
+            let (z, o, half, tiny) = (l.b.num(0.0), l.b.num(1.0), l.b.num(0.5), l.b.num(1e-9));
             let m = l.b.bin(Bi::Max, a, z);
-            l.b.bin(Bi::Min, m, o)
+            let m = l.b.bin(Bi::Min, m, o);
+            let low = l.b.scale(a, 0.5);
+            let high = l.b.add(low, half);
+            let (p, q) = (l.b.un(Un::Abs, a), l.b.sub(a, o));
+            let q = l.b.un(Un::Abs, q);
+            let (p, q) = (l.b.bin(Bi::Gt, tiny, p), l.b.bin(Bi::Gt, tiny, q));
+            let m = l.b.select(q, high, m);
+            l.b.select(p, low, m)
         };
         let slab = |l: &mut Self, x: Id, a: Id, b: Id| {
             let (lo, hi) = (l.b.bin(Bi::Min, a, b), l.b.bin(Bi::Max, a, b));
             let half = l.b.num(h / 2.0);
-            let (l0, h0) = (l.b.sub(x, half), l.b.add(x, half));
-            let (l1, h1) = (l.b.bin(Bi::Max, lo, l0), l.b.bin(Bi::Min, hi, h0));
-            let w = l.b.sub(h1, l1);
-            let w = l.b.scale(w, 1.0 / h);
-            ramp(l, w)
+            let start = l.b.sub(x, half);
+            let mut part = [start; 2];
+            for (p, e) in part.iter_mut().zip([lo, hi]) {
+                let u = l.b.sub(e, start);
+                let u = l.b.scale(u, 1.0 / h);
+                *p = ramp(l, u);
+            }
+            l.b.sub(part[1], part[0])
         };
         let round = |l: &mut Self, c: &[Id], r: Id| {
             let mut q = l.b.num(0.0);
@@ -584,12 +597,38 @@ impl<'a> Lower<'a> {
 
     fn prop_buf(&mut self, i: usize) -> Res<Buf> {
         let p = &self.c.props[i];
+        // Layers one behind the other add their resistances, so where a boundary falls inside a
+        // cell of a one-dimensional world, conductivities are averaged that way. The total is
+        // then exact wherever the boundary is, and smooth when it moves.
+        let mut series = false;
+        if self.dims() == 1 {
+            let c: &'a Checked = self.c;
+            for r in &c.prog.rules {
+                self.through_lets(&r.e, &mut |x| {
+                    if let EK::Call(f, v) = &x.k {
+                        series |= f == "spread" && v.len() > 1 && matches!(&v[1].k, EK::Name(n, 0) if *n == p.name);
+                    }
+                });
+            }
+        }
         self.fixed(p as *const _ as usize, &p.name, |l| {
             let mut v = l.b.num(0.0);
             for (e, within) in &p.parts {
                 let x = l.scalar(e, Pos::C(HERE))?;
                 v = match within {
                     None => x,
+                    Some(s) if series => {
+                        let m = l.cover(s)?;
+                        let (one, zero) = (l.b.num(1.0), l.b.num(0.0));
+                        let rest = l.b.sub(one, m);
+                        let (a, b) = (l.b.div(rest, v), l.b.div(m, x));
+                        let r = l.b.add(a, b);
+                        let mixed = l.b.div(one, r);
+                        let both = l.b.mul(v, x);
+                        let both = l.b.bin(Bi::Gt, both, zero);
+                        let zero = l.b.mul(rest, v); // one of them lets nothing through
+                        l.b.select(both, mixed, zero)
+                    }
                     Some(s) => {
                         let m = l.cover(s)?;
                         let d = l.b.sub(x, v);
