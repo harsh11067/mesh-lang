@@ -107,14 +107,19 @@ Try `find power, mixing so desk > 20 degC`.
 Under each answer stands what MESH did to break it:
 
 - **held**: tried, and the answer stands.
+- **close**: nearly. The goal is missed by a little (up to a twentieth of the way it had to go), or a number moved
+  more than it should. Leave some room. If the check names a better value, it says whether that one has been
+  tried on finer cells as well.
 - **mended**: the first answer didn't survive a closer look, so what you see is a better one.
 - **broke**: the answer changes when the world is computed more finely. Don't use the number; use a
   finer grid.
 - **open**: the check couldn't settle it, usually because it would cost far more than the answer did.
 
+Not every question is challenged: `compare` with fixed values and `budget` only report what was computed.
+
 `mesh challenge FILE "QUESTION"`, or "Try everything to break it" in the Studio, runs the expensive
-checks too. A verdict is about your program: that it was computed properly, not that it describes
-the real room.
+checks too, and measures on three grids how fast the error shrinks. That is still not a proof. And a verdict is
+about your program: that it was computed properly, not that it describes the real room.
 
 ### When there is no answer
 
@@ -132,7 +137,7 @@ What that does:
 
 leak is at the low end of its range, so a wider range might do better.
 
-I tried to break this answer in 3 ways, and it held.
+I looked again in 3 ways and still found no way. That is a search, not a proof.
   held    A wider search. Looking between the first tries, and closely around the best of
           them, found nothing that works either. That is a search, not a proof that nothing
           would.
@@ -159,6 +164,34 @@ What each parameter could do alone:
 Only the heater can do it alone. If 46.8 K/s is more heater than you have, let two things move:
 `find heater, window so desk > 19 degC` gets there with 26.55 K/s and a window that lets
 nothing through.
+
+### When MESH can't tell
+
+A search follows slopes: a little more heater, a little warmer desk. If nothing it tries makes any difference, there
+is no slope, and a working value may sit in a gap between two tries. Then MESH doesn't say no:
+
+```text
+> find a, b so seen > 0.5
+Not decided. None of 86 tries reached seen > 0.5, and seen at the end hardly moved between
+them, so nothing showed me where to look. A value that works may be hidden in a narrow range
+I stepped over.
+
+This is not a no. I had nothing to go by, so I can't tell.
+```
+
+Narrow the ranges of your parameters, or watch something that changes sooner, and ask again.
+
+### What it is a model of
+
+Add a line, and the Studio builds the thing instead of a coloured map:
+
+```text
+model room
+```
+
+It draws walls around the plan, a radiator where a shape is called `radiator`, a window where one is called
+`window`. It changes the picture and nothing else. There are fifteen kinds, listed in the
+[reference](reference.md#what-the-world-looks-like).
 
 ## 4. A world that reacts
 
@@ -270,8 +303,31 @@ run 50
 find k, room so cup fits data
 ```
 
+## 8. Laws you don't have to write
+
+`use physics` brings in [a library](physics.md) of them. This one knows that soil takes far more heat to freeze than to
+cool:
+
+```mesh
+world Frost
+use physics
+space grid 50 size 1 m
+
+field soil [degC] = 6
+let store = 2.2e6 J/m^3/K
+
+soil' = 1.5 W/m/K / store * lap(soil) / slush(soil, 0 degC, 1 K, 67e6 J/m^3, store)
+hold soil = -10 at left
+
+watch root [degC] = average soil in rect(0.28 m, 0.32 m)
+show soil as warmth
+run 30 day
+
+when root < 0
+```
+
 ## Where to go next
 
-Read the [examples](../examples), then the [reference](reference.md) when you need the exact form
+Look through the [worlds](worlds.md), then the [reference](reference.md) when you need the exact form
 of something. If an answer surprises you, read its verdict, and look at [Limits](limits.md): an
 answer that changes when the cells get smaller isn't an answer yet.

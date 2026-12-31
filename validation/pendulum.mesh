@@ -1,0 +1,16 @@
+# A pendulum let go at 90 degrees. It swings slower than the small-swing rule says, by a complete
+# elliptic integral: T = 2 pi sqrt(l / g) / agm(1, cos 45 deg) = 2.3682463 s for 1 m, so half
+# a period later it stands on the other side.
+world Pendulum
+use physics
+space grid 4
+field angle = pi / 2
+param length [m] = 1 from 0.1 to 10
+angle'' = swinging(angle, length, 9.80665 m/s^2)
+watch swing = average angle
+show angle as wave
+solver precise
+run 2.3682463 s
+
+expect swing = 1.5707963 +- 0.0001
+expect swing at 1.1841232 s = -1.5707963 +- 0.0001

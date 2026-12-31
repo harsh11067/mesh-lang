@@ -22,6 +22,7 @@ warm' = air * lap(warm)
 watch desk [degC] = average warm
              in circle(0.75, 0.25, 0.06)
 show warm as warmth
+model room
 run 40
 
 why desk

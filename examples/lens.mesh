@@ -1,0 +1,36 @@
+# Light through a glass lens, by Maxwell's
+# equations. Where it slows down, it bends.
+world Lens
+use physics
+space grid 216 x 144 size 1.8 x 1.2
+
+field electric = 0
+vector magnetic = (0, 0)
+field bright = 0
+
+param index  = 1.5  from 1 to 2      # of the glass
+param length = 0.2  from 0.15 to 0.4 # of the waves
+
+let glass = circle(-0.04, 0.6, 0.7)
+        and circle(0.94, 0.6, 0.7)
+let lamp  = rect(0.14, 0.12, 0.16, 1.08)
+
+# Light that reaches the edge is swallowed.
+let edge = max(0, 1 - min(min(x, 1.8 - x), min(y, 1.2 - y)) / 0.12)
+
+electric' = curl(magnetic) / (1 + (index^2 - 1) * glass)
+          + 20 * lamp * sin(2 * pi * t / length)
+          - 30 * edge^2 * electric
+magnetic' = induction(electric)
+          - 30 * edge^2 * magnetic
+# What an eye would see: the waves, blurred.
+bright'   = (electric^2 - bright) / 0.5
+
+watch focus  = average bright in circle(1.1, 0.6, 0.06)
+watch beside = average bright in circle(1.1, 0.2, 0.06)
+show electric as wave
+model bench
+run 4
+
+why focus
+find index maximize focus

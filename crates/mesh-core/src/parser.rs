@@ -8,10 +8,28 @@ use crate::tidy;
 use crate::units::{self, Dim, Unit};
 
 pub const STATEMENTS: &[&str] = &[
-    "world", "space", "field", "vector", "flow", "param", "let", "table", "material", "fill", "start", "wall", "hold", "open", "slip", "watch", "tally", "data", "scenario", "show", "run", "solver", "unit", "use", "why", "find", "budget", "when", "how", "compare",
+    "world", "space", "field", "vector", "flow", "param", "let", "table", "material", "fill", "start", "wall", "hold", "open", "slip", "watch", "tally", "data", "scenario", "show", "model", "run", "solver", "unit", "use", "why", "find", "budget", "when", "how", "compare",
     "expect",
 ];
 pub const PALETTES: &[&str] = &["thermal", "warmth", "fire", "leaf", "water", "wave", "rust", "town", "rose", "teal", "coat", "ink", "smoke", "viridis", "spectrum"];
+/// What a world can be drawn as: the name, how many dimensions it takes, and what is drawn.
+pub const MODELS: &[(&str, &[usize], &str)] = &[
+    ("room", &[2, 3], "A room or a house, cut open, with walls, windows and furniture"),
+    ("wall", &[1], "A wall cut through, from one face to the other, showing what it is built of"),
+    ("roof", &[1], "A small building under a flat roof. The world runs down through the slab"),
+    ("plate", &[2], "A plate that stands upright on a cold foot"),
+    ("cup", &[2], "A cup, filled with the world"),
+    ("lamp", &[2], "A tall glass vessel, standing"),
+    ("tunnel", &[2], "A wind tunnel seen from the side, with a glass front"),
+    ("sea", &[2], "Open water. Walls are land"),
+    ("tank", &[2], "A shallow glass tank of water. Walls are blocks standing in it"),
+    ("river", &[2], "Water between two banks. Walls are islands"),
+    ("bench", &[2], "A laboratory table. Walls stand on it as plates, with a screen at the right"),
+    ("town", &[2], "Streets of houses. Each has the colour of the place it stands on"),
+    ("forest", &[2], "Trees on open ground, as tall as the first quantity shown"),
+    ("ground", &[2], "A cut through the ground, with a garden and a house on top"),
+    ("animal", &[2], "A cat that wears the world as its coat"),
+];
 const SHAPES: &[&str] = &["circle", "rect", "line", "box", "sphere"];
 
 /// Where `use "..."` finds its files. The command line reads disks; the browser has only the built-in library.
@@ -47,6 +65,7 @@ pub fn parse(name: &str, text: &str, loader: Loader) -> Result<Program, (Diag, V
         data: vec![],
         scenarios: vec![],
         shows: vec![],
+        model: None,
         run: RunSpec { duration: 10.0, unit: None, steady: false, solver: Solver::Auto, tolerance: 1e-3, dt: None },
         questions: vec![],
         custom_units: vec![],
@@ -460,11 +479,26 @@ impl Parser<'_> {
     }
     fn shape_both(&mut self) -> Res<Shape> {
         let mut a = self.shape_one()?;
-        while self.is("and") && (self.is_at(1, "outside") || SHAPES.contains(&self.at(1).s.as_str())) {
+        while self.is("and") && (self.is_at(1, "outside") || SHAPES.contains(&self.at(1).s.as_str()) || self.named(&self.at(1).s).is_some()) {
             self.p += 1;
             a = Shape::Both(Box::new(a), Box::new(self.shape_one()?));
         }
         Ok(a)
+    }
+    /// The rest of the line as one shape, such as "circle(...) and outside glass", if it is one.
+    fn whole_shape(&mut self) -> Option<Expr> {
+        let (from, asking, start) = (self.p, self.asking, self.peek().span);
+        match self.shape() {
+            Ok(s) if matches!(self.peek().t, T::Nl | T::Eof) => Some(Expr { k: EK::Shape(Box::new(s)), span: start.to(self.prev_span()) }),
+            _ => {
+                (self.p, self.asking) = (from, asking);
+                None
+            }
+        }
+    }
+    /// A shape that an earlier "let" gave a name to.
+    fn named(&self, n: &str) -> Option<Shape> {
+        self.prog.lets.iter().rev().find(|l| l.name == n && l.args.is_empty()).and_then(|l| if let EK::Shape(s) = &l.e.k { Some((**s).clone()) } else { None })
     }
     fn shape_one(&mut self) -> Res<Shape> {
         if self.try_eat("outside") {
@@ -477,9 +511,12 @@ impl Parser<'_> {
             return Ok(s);
         }
         let n = self.name("a shape (circle, rect, line, box or sphere)")?;
+        if let Some(s) = self.named(&n.s) {
+            return Ok(s);
+        }
         let forms: &[(&str, usize, &str)] = &[("circle", 3, "circle(x, y, radius)"), ("rect", 4, "rect(x0, y0, x1, y1)"), ("line", 5, "line(x0, y0, x1, y1, width)"), ("box", 6, "box(x0, y0, z0, x1, y1, z1)"), ("sphere", 4, "sphere(x, y, z, radius)")];
         let Some(form) = forms.iter().find(|f| f.0 == n.s) else {
-            return Err(Diag::new(format!("I don't know the shape \"{}\".", n.s), n.span).hint(format!("Shapes are {}.", forms.iter().map(|f| f.2).collect::<Vec<_>>().join(", "))));
+            return Err(Diag::new(format!("I don't know the shape \"{}\".", n.s), n.span).hint(format!("Shapes are {}. A shape can also be named first: let {} = circle(0.5, 0.5, 0.1).", forms.iter().map(|f| f.2).collect::<Vec<_>>().join(", "), n.s)));
         };
         self.eat("(", "after the shape's name")?;
         let was = std::mem::replace(&mut self.asking, false);
@@ -799,7 +836,10 @@ impl Parser<'_> {
                     self.eat(")", "to close the brackets")?;
                 }
                 self.eat("=", "and what it stands for")?;
-                let e = self.expr()?;
+                let e = match self.whole_shape() {
+                    Some(e) => e,
+                    None => self.expr()?,
+                };
                 self.prog.lets.push(Let { name: n.s, args, e, span: n.span });
             }
             "table" => {
@@ -911,6 +951,13 @@ impl Parser<'_> {
                     break;
                 }
             },
+            "model" => {
+                let n = self.name("what the world is a model of, such as room")?;
+                if !MODELS.iter().any(|m| m.0 == n.s) {
+                    return Err(Diag::new(format!("I can't draw a \"{}\".", n.s), n.span).hint(format!("A model can be {}.", MODELS.iter().map(|m| m.0).collect::<Vec<_>>().join(", "))));
+                }
+                self.prog.model = Some((n.s, n.span));
+            }
             "run" => {
                 let r = &mut self.prog.run;
                 r.steady = false;

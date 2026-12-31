@@ -291,6 +291,8 @@ pub struct Program {
     pub data: Vec<Data>,
     pub scenarios: Vec<Scenario>,
     pub shows: Vec<Show>,
+    /// What the world is a model of. Only pictures use it.
+    pub model: Option<(String, Span)>,
     pub run: RunSpec,
     pub questions: Vec<Question>,
     pub custom_units: Vec<String>,

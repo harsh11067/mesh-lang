@@ -5,11 +5,13 @@ space grid 76 x 52
 field heat = 20
 field fuel = 0.7 + 0.3 * noise(7)
 
-param spread = 0.001 from 0 to 0.003  # jumps
+param spread = 0.003 from 0 to 0.01   # jumps
 param wind   = 0.02  from 0 to 0.10   # blows right
 param damp   = 0.3   from 0 to 2      # heat escapes
 
-let fire = 2 * fuel when heat > 100
+# Catches from 80 degrees, and burns fully at 120.
+let hot  = clamp((heat - 80) / 40, 0, 1)
+let fire = 2 * fuel * hot
 
 heat' = 400 * fire
       + spread * lap(heat)
@@ -17,11 +19,12 @@ heat' = 400 * fire
       - damp * (heat - 20)
 fuel' = -fire
 
-start heat = 200 in circle(0.12, 0.28, 0.04)
+start heat = 200 in circle(0.12, 0.28, 0.06)
 
 watch village = average fuel
                 in circle(0.84, 0.42, 0.06)
-show fuel as leaf, heat as fire
+show fuel as leaf, fire as fire
+model forest
 run 10
 
 why village

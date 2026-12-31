@@ -19,6 +19,8 @@ export type World = {
   scenarios: string[]; questions: { text: string; line: number; from: number; to: number }[];
   duration: number; steady: boolean; time: Unit; kernels: number;
   open: [number, number][]; regions: Region[]; values: number[]; walls: number[];
+  /** What it is drawn as, and what everything is made of unless said otherwise. */
+  model: string | null; base: string | null;
 };
 export type Bar = { label: string; line: number; file: number | null; from: number | null; to: number | null; value: number; change: number; share: number; text: string };
 export type Part =
@@ -28,7 +30,7 @@ export type Part =
   | { kind: "table"; title: string; head: string[]; rows: string[][] }
   | { kind: "curve"; title: string; x: string; y: string; limit: number | null; series: { name: string; dots: boolean; points: [number, number][] }[] };
 export type Placed = { field: string; value: string; to: number; cells: number[] };
-export type Fate = "held" | "mended" | "broke" | "open";
+export type Fate = "held" | "close" | "mended" | "broke" | "open";
 export type Trial = { fate: Fate; text: string; checks: { name: string; fate: Fate; text: string }[] };
 export type Answer = {
   trial: Trial | null;

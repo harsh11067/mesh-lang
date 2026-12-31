@@ -103,6 +103,13 @@ main > * { min-width: 0; min-height: 0; }
 #labels b { font-weight: 600; margin-left: 6px; }
 #labels .watch { background: var(--ink); color: #fff; }
 .views { position: absolute; top: 12px; right: 12px; display: flex; gap: 4px; }
+/* One choice out of three, so the buttons sit together. */
+.views [role="group"] { display: flex; margin-right: 6px; }
+.views [role="group"] button { border-radius: 0; margin-left: -1px; }
+.views [role="group"] button:not([hidden]):first-child, .views [role="group"] button[hidden] + button { border-radius: 4px 0 0 4px; }
+.views [role="group"] button:last-child { border-radius: 0 4px 4px 0; }
+/* A flat picture has nothing to turn, and only one way to be seen. */
+.plain-view .views [role="group"], .plain-view #orbit { display: none; }
 .views button { padding: 3px 10px; font-size: 14px; }
 #legend { position: absolute; left: 8px; top: 8px; padding: 4px 8px; background: rgb(237 241 241 / .84); border-radius: 3px; display: grid; gap: 6px; font-size: 13.5px; }
 .scale div { display: flex; align-items: center; gap: 7px; }
@@ -117,6 +124,10 @@ main > * { min-width: 0; min-height: 0; }
 #spot dt { color: var(--soft); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #spot dd { font-weight: 600; }
 #spot canvas { width: 100%; height: 48px; display: block; border-bottom: 1px solid var(--edge); }
+#note { position: absolute; left: 50%; top: 45%; transform: translate(-50%, -50%); width: min(440px, 86%); text-align: center; color: var(--soft); }
+#note.above { top: auto; bottom: 14px; transform: translateX(-50%); width: min(620px, 94%); display: flex; gap: 14px; align-items: baseline; text-align: left; color: inherit; background: #f8fadf; border-radius: 4px; padding: 9px 14px; font-size: 15px; }
+#note[hidden] { display: none; }
+#note p { margin: 0; }
 #trouble { position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%); width: min(520px, 90%); background: #fdeeea; border: 1px solid #f0c3b8; border-radius: 4px; padding: 11px 16px; display: grid; gap: 3px; }
 
 .time { border-top: 1px solid var(--edge); background: var(--board); }
@@ -175,6 +186,8 @@ progress::-moz-progress-bar { background: var(--still); }
 .test:empty { display: none; }
 .trial { border-left: 3px solid var(--ring, #00707f); padding: 2px 0 2px 11px; font-size: 15px; }
 .trial.broke { --ring: #d8371a; }
+/* The amber of a warning light, dark enough to read. */
+.trial.close { --ring: #b06f00; }
 .trial.open { --ring: #9fb1b3; }
 .trial summary { display: flex; gap: 9px; align-items: center; cursor: pointer; list-style: none; font: inherit; padding: 2px 0; }
 .trial summary::-webkit-details-marker { display: none; }
@@ -183,6 +196,7 @@ progress::-moz-progress-bar { background: var(--still); }
 .trial .rings { display: inline-flex; gap: 2px; flex: none; }
 .ring { display: inline-flex; color: #00707f; flex: none; }
 .ring.broke { color: #d8371a; }
+.ring.close { color: #b06f00; }
 .ring.open { color: #7b9093; }
 .trial ul { list-style: none; margin: 9px 0; padding: 0; display: grid; gap: 9px; }
 .trial li { display: flex; gap: 9px; }
@@ -241,7 +255,7 @@ pre { font: 12.5px/1.55 var(--code); overflow: auto; background: var(--board); p
 #toast { position: fixed; left: 50%; top: 7px; font-size: 14px; transform: translate(-50%, -14px); opacity: 0; pointer-events: none; background: var(--ink); color: #fff; padding: 9px 16px; border-radius: 4px; max-width: min(560px, 92vw); transition: opacity .18s, transform .18s; z-index: 9; }
 #toast.on { opacity: 1; transform: translate(-50%, 0); }
 
-@container (max-width: 660px) { #legend { top: 46px; } }
+@container (max-width: 760px) { #legend { top: 46px; } }
 
 @media (max-width: 1080px) {
   main { grid-template-columns: minmax(300px, 42%) 1fr; grid-template-rows: 58% 42%; }
@@ -275,3 +289,5 @@ pre { font: 12.5px/1.55 var(--code); overflow: auto; background: var(--board); p
   #legend { gap: 2px; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+/* The cut through a world with depth sits below the note. */
+.stage:has(#cut:not([hidden])) #note.above { bottom: 64px; }

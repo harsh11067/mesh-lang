@@ -25,6 +25,7 @@ watch escaping [W/m^2] = average -k * grad(heat).x in rect(1 cm, 7 cm)
 let cost = wool_price * wool_width / 1 cm + heat_price * escaping / 1 W/m^2
 
 show heat as warmth
+model wall
 run until steady within 60 days
 
 why escaping

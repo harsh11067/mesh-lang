@@ -1,0 +1,33 @@
+# A water pipe under a garden, in a hard winter.
+# Will it freeze, and how deep must it go?
+world Pipe
+use physics
+space grid 60 x 40 size 3 m x 2 m
+
+field ground [degC] = 8
+
+param depth [m]    = 0.4 from 0.2 to 1.5  # down to its middle
+param frost [degC] = -10 from -25 to 0    # at the surface
+param wet          = 0.2 from 0.02 to 0.4 # water in the soil
+
+let pipe = circle(1.5 m, 2 m - depth, 0.08 m)
+
+# Freezing the water in the soil takes far
+# more heat than cooling the soil does.
+let store = 2.2e6 J/m^3/K
+let ice   = wet * 334e6 J/m^3
+
+ground' = 1.5 W/m/K / store * lap(ground)
+        / slush(ground, 0 degC, 1 K, ice, store)
+
+hold ground = frost at top
+hold ground = 8     at bottom
+
+watch water [degC] = average ground in pipe
+show ground as warmth
+model ground
+run 60 day
+
+why water
+when water < 0
+find depth minimize depth so water > 1

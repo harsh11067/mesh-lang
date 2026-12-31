@@ -24,6 +24,7 @@ watch risen = average wax in rect(0, 0.6, 0.4, 1)
 
 show warm as rose
 show wax as fire
+model lamp
 run 30
 
 when risen > 0.05

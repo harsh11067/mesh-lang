@@ -24,6 +24,7 @@ watch drag = average pressure(air) in rect(0.7, 0.9, 0.8, 1.1)
 
 show curl(air) as wave
 show smoke as smoke
+model tunnel
 run 16
 
 why drag

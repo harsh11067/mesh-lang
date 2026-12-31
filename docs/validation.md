@@ -21,6 +21,18 @@ validation/*.mesh` and by the test suite. "Agrees within" is the tolerance that 
 | | | lowest v | −0.25380 | 0.002 |
 | [convection](../validation/convection.mesh) | de Vahl Davis, 1983, Ra = 10⁴ | mean Nusselt number | 2.243 | 0.03 |
 | | | peak vertical speed | 19.62 | 0.4 |
+| [melting](../validation/melting.mesh) | exact, Stefan's problem | depth of water after two hours | 2.113 cm | 0.04 cm |
+| [radiation](../validation/radiation.mesh) | exact, a plate glowing into space | temperature after a minute | 488.84 K | 0.01 K |
+| [pendulum](../validation/pendulum.mesh) | exact, elliptic integral, from 90° | angle after half and a whole swing | ∓1.5708 | 0.0001 |
+| [inertia](../validation/inertia.mesh) | exact, the turning of the Earth | speed after a quarter and a whole circle | 0.2 m/s | 0.0001 m/s |
+| [light](../validation/light.mesh) | exact, standing wave in glass | electric field after one period | 0.9976 | 0.002 |
+| | | energy | 0.5625 | 0.001 |
+| [drum](../validation/drum.mesh) | exact, lowest note of a square | height after half and a whole period | ∓1 | 0.005 |
+| [wire](../validation/wire.mesh) | exact, two metals in series | heat left by the current | 0.13333 | 0.0005 |
+| [seepage](../validation/seepage.mesh) | exact, Darcy | speed of the water | 0.1 mm/s | 0.0001 mm/s |
+| [front](../validation/front.mesh) | Ablowitz and Zeppetella, 1979 | ground an invading species has covered | 32.963 | 0.02 |
+| [shock](../validation/shock.mesh) | exact, Burgers' equation | distance the shock has gone | 1.2 | 0.003 |
+| [laws](../validation/laws.mesh) | worked out by hand | fourteen laws that need no space | | see the file |
 
 In the cavity, the error falls about five times when the cells are halved from 32 to 64 a side, a
 little better than second order.
@@ -38,7 +50,7 @@ solved implicitly, a steady state, irregular cells, and curves with vectors. The
 The same file runs each of these worlds with the interpreter, Cranelift and LLVM (where `clang` is
 installed) and demands the same reading to 1 part in a billion.
 
-The browser is held to **final watched-value parity**: for all sixteen examples,
+The browser is held to **final watched-value parity**: for all eighteen examples,
 [agree.ts](../studio/test/agree.ts) runs the WebAssembly build and the command line, and every
 watched value at the end of the run must be the same to 1 part in 10¹². That is what is compared,
 and all that is compared: not whole fields, and not the moments in between.
@@ -52,6 +64,20 @@ It wasn't always so. When the limit was tightened, the vortex street on macOS mi
 a wake that starts to swing amplifies that. MESH now brings its own mathematical functions
 ([maths.rs](../crates/mesh-core/src/maths.rs)) and uses them everywhere but in the LLVM backend.
 
+One backend is outside this: LLVM calls the maths library of the system it runs on.
+
+## What answers say
+
+[language.rs](../crates/mesh-cli/tests/language.rs) also keeps the mistakes that readers found, so that they can't come back:
+a design that lost to straight fins, a fit with a bias of its own, a goal in a small corner called out of reach, a
+blind search called a "no", a near miss called "held", advice that failed one level finer, a swing with friction that ran
+a quarter off.
+
+## Against reality
+
+These are checks of arithmetic. The one place where we held a model against measurements, [the roof at a
+school](roof.md#a-school-where-the-model-disagrees), it fell well short.
+
 ## Damaged programs
 
 [language.rs](../crates/mesh-cli/tests/language.rs) checks that mistakes are reported on the right line,
@@ -60,7 +86,12 @@ and feeds the compiler hundreds of randomly damaged programs. It may complain, b
 ## Sources
 
 - O. Botella and R. Peyret, "Benchmark spectral results on the lid-driven cavity flow", *Computers
-  & Fluids* 27 (1998) 421–433. [PDF](http://home.ustc.edu.cn/~zy0910/BENCHMARK%20SPECTRAL%20RESULTS%20ON%20THE%20LID-DRIVEN.pdf)
+  & Fluids* 27 (1998) 421–433. [DOI](https://doi.org/10.1016/S0045-7930%2898%2900002-4)
 - G. de Vahl Davis, "Natural convection of air in a square cavity: a bench mark numerical
   solution", *International Journal for Numerical Methods in Fluids* 3 (1983) 249–264. The values are
   also tabulated in [LLNL-TR-403164](https://www.osti.gov/servlets/purl/936989).
+- M. J. Ablowitz and A. Zeppetella, "Explicit solutions of Fisher's equation for a special wave speed",
+  *Bulletin of Mathematical Biology* 41 (1979) 835-840. [DOI](https://doi.org/10.1007/BF02462380)
+- O. A. Alduchov and R. E. Eskridge, "Improved Magnus form approximation of saturation vapor pressure",
+  *Journal of Applied Meteorology* 35 (1996) 601-609. [Report at OSTI](https://www.osti.gov/biblio/548871)
+- The laws and their other sources are listed under [Physics library](physics.md).

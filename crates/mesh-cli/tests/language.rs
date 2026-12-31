@@ -153,7 +153,7 @@ fn makes_files_and_programs() {
 fn the_documentation_is_right() {
     let d = dir("docs");
     let mut all = vec![];
-    for f in ["README.md", "docs/guide.md", "docs/reference.md", "docs/roof.md"] {
+    for f in ["README.md", "docs/README.md", "docs/guide.md", "docs/reference.md", "docs/roof.md", "docs/physics.md"] {
         let s = std::fs::read_to_string(root().join(f)).unwrap();
         for b in s.split("```mesh\n").skip(1) {
             let p = d.join(format!("d{}.mesh", all.len()));
@@ -174,6 +174,33 @@ fn the_documentation_is_right() {
         }
     }
     assert!(n > 7);
+}
+
+/// Every link from one page to another leads somewhere, down to the heading.
+#[test]
+fn links_in_the_documentation_work() {
+    let anchor = |h: &str| h.trim().to_lowercase().chars().filter(|c| c.is_alphanumeric() || " -_".contains(*c)).collect::<String>().replace(' ', "-");
+    let mut pages = vec![root().join("README.md"), root().join("editors/vscode/README.md")];
+    pages.extend(std::fs::read_dir(root().join("docs")).unwrap().map(|f| f.unwrap().path()).filter(|p| p.extension().is_some_and(|e| e == "md")));
+    let mut seen = 0;
+    for page in &pages {
+        let s = std::fs::read_to_string(page).unwrap();
+        for l in s.split("](").skip(1) {
+            let to = l.split(')').next().unwrap();
+            if to.contains("://") {
+                continue;
+            }
+            seen += 1;
+            let (file, part) = to.split_once('#').unwrap_or((to, ""));
+            let p = if file.is_empty() { page.clone() } else { page.parent().unwrap().join(file) };
+            assert!(p.exists(), "{}: {to} leads nowhere", page.display());
+            if !part.is_empty() {
+                let t = std::fs::read_to_string(&p).unwrap();
+                assert!(t.lines().filter_map(|l| l.strip_prefix('#')).any(|l| anchor(l.trim_start_matches('#')) == part), "{}: no heading for {to}", page.display());
+            }
+        }
+    }
+    assert!(seen > 100, "{seen}");
 }
 
 // ---- answers that used to be wrong -------------------------------------------------------------
@@ -221,10 +248,83 @@ fn looks_twice_before_giving_up() {
     let f = world("narrow.mesh", "world Narrow\nspace grid 8 x 8\nfield u = 0\nparam a = 0.5 from 0 to 1\nparam b = 0.5 from 0 to 1\nparam c = 0.5 from 0 to 1\nu' = exp(-((a-0.93)^2 + (b-0.07)^2 + (c-0.91)^2) / 0.004) - u\nwatch w = average u\nrun 20\n");
     let a = json(&["ask", &f, "find a, b, c so w > 0.9"], "narrow.json");
     assert_eq!(a["ok"], true, "{}", a["headline"]);
-    // And when it really isn't there, the answer says what was tried, not that it can't be.
-    let a = json(&["ask", &f, "find a so w > 0.9"], "nowhere.json");
+    // And when there is a slope to follow and it ends short, the answer says what was tried, not
+    // that it can't be.
+    let a = json(&["ask", "examples/room.mesh", "find air so desk > 19 degC"], "nowhere.json");
     let head = a["headline"].as_str().unwrap();
     assert!(a["ok"] == false && head.contains("I found no way") && head.contains("tries"), "{head}");
+    assert!(!a["trial"].to_string().contains("undecided"));
+}
+
+/// a = 0.3172 works, in a range so narrow that a search can step over it. Nothing else has any
+/// effect. A miss used to be called "no way", and then even held.
+#[test]
+fn does_not_call_a_blind_search_a_no() {
+    let f = "crates/mesh-cli/tests/worlds/needle.mesh";
+    for q in ["find b so seen > 0.5", "find a, b so seen > 0.5"] {
+        let a = json(&["ask", f, q], "needle.json");
+        if a["ok"] == true {
+            continue; // Finding it is fine.
+        }
+        let head = a["headline"].as_str().unwrap();
+        assert!(a["ok"].is_null() && head.starts_with("Not decided"), "{head}");
+        assert_eq!(a["trial"]["fate"], "open", "{}", a["trial"]);
+    }
+}
+
+/// 46.8 K/s gives 19 degrees here and 18.93 on finer cells. That is close, not held. And the
+/// heater the check suggests instead has been tried on cells finer still.
+#[test]
+fn just_short_is_close_and_advice_is_checked() {
+    let a = json(&["ask", "examples/room.mesh", "find heater so desk > 19 degC"], "close.json");
+    assert!(fates(&a).contains(&("Smaller cells".into(), "close".into())) && a["trial"]["fate"] == "close", "{}", a["trial"]);
+    assert!(a["trial"].to_string().contains("and still does on cells a third of the size"), "{}", a["trial"]);
+}
+
+/// The first wildfire burned in steps from cell to cell, so its answers belonged to the grid. The
+/// check found a value that worked on finer cells, and that failed one level further on.
+#[test]
+fn bad_advice_is_caught() {
+    let a = json(&["ask", "crates/mesh-cli/tests/worlds/hard_wildfire.mesh", "find damp so village > 0.8"], "advice.json");
+    let t = a["trial"].to_string();
+    assert!(a["trial"]["fate"] == "broke" && t.contains("it no longer does") && t.contains("don't rely on"), "{t}");
+}
+
+/// The one in the examples burns smoothly enough to be answered.
+#[test]
+fn the_wildfire_holds() {
+    let a = json(&["ask", "examples/wildfire.mesh", "find damp so village > 0.8"], "fire.json");
+    assert!(a["ok"] == true && a["trial"]["fate"] == "held", "{}", a["trial"]);
+}
+
+/// Naming a model changes how a world is drawn and nothing else.
+#[test]
+fn a_model_is_only_a_picture() {
+    let src = std::fs::read_to_string(root().join("examples/room.mesh")).unwrap();
+    let plain = world("plain.mesh", &src.replace("model room\n", ""));
+    let read = |f: &str| { let t = text(&mesh(&["run", f, "--no-ask"])); t[t.find("  desk").unwrap()..].to_string() };
+    assert_eq!(read("examples/room.mesh"), read(&plain));
+    for (is, says) in [("model rom", "room"), ("model roof", "roof")] {
+        let f = world("model.mesh", &src.replace("model room", is));
+        let o = mesh(&["check", &f]);
+        assert!(!o.status.success() && text(&o).contains(says), "{is}: {}", text(&o));
+    }
+}
+
+/// A shape with a name can be used wherever a shape can, and joined with others.
+#[test]
+fn shapes_can_have_names() {
+    let f = world("named.mesh", "world Named\nspace grid 40 x 40\nfield u = 1\nlet ball = circle(0.4, 0.5, 0.2)\nlet lens = ball\n        and circle(0.6, 0.5, 0.2)\nwatch a = total u in lens\nwatch b = total u in circle(0.4, 0.5, 0.2) and circle(0.6, 0.5, 0.2)\nwatch c = total u in outside lens\nrun 1\nexpect a - b = 0 +- 1e-12\nexpect a + c = 1 +- 1e-9\nexpect a = 0.0491 +- 0.002\n");
+    let o = mesh(&["test", &f]);
+    assert!(o.status.success(), "{}", text(&o));
+}
+
+/// A second-order rule with friction, stepped plainly, was a quarter off after ten seconds.
+#[test]
+fn a_swing_keeps_time() {
+    let f = world("spring.mesh", "world Spring\nspace grid 4\nfield place = 1\nplace'' = -4 * place - 0.4 * place'\nwatch p = average place\nrun 10\nexpect p = 0.0791 +- 0.002\n");
+    let o = mesh(&["test", &f]);
+    assert!(o.status.success(), "{}", text(&o));
 }
 
 /// The heat sink came out at 145.8 K, worse than straight fins. It has to beat the best plain

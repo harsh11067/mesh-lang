@@ -25,6 +25,7 @@ watch town   = average sick
 watch school = average sick
                in circle(0.72, 0.68, 0.07)
 show well as town, immune as teal, sick as rose
+model town
 run 60
 
 why highest school

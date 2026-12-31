@@ -11,7 +11,7 @@ import { Decoration, type DecorationSet, drawSelection, EditorView, highlightAct
 import { tags as t } from "@lezer/highlight";
 import type { Problem } from "./engine.ts";
 
-const STATEMENTS = new Set("world space field vector flow param let table material fill start wall hold open slip watch tally data scenario show run solver unit use".split(" "));
+const STATEMENTS = new Set("world space field vector flow param let table material fill start wall hold open slip watch tally data scenario show model run solver unit use".split(" "));
 const QUESTIONS = new Set("why find budget when how compare expect".split(" "));
 const WORDS = new Set("in at as so on from to when else and or not until steady within size grid cells wrap where not fits sure minimize maximize average total highest lowest outside tolerance step per any with".split(" "));
 const FUNCTIONS = new Set("sin cos tan exp log sqrt abs tanh floor step min max clamp mod noise lap spread carry grad div curl speed dot pressure".split(" "));

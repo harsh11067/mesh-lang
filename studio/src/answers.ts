@@ -17,9 +17,11 @@ export type Links = {
 /** A drawn answer, and ways to add to it what came of trying to break it. */
 export type Drawn = { el: HTMLElement; trying: (note: string, done: number) => void; tried: (a: Answer | null) => void };
 
-// A ring for each attempt: whole, broken, patched, or only dotted when it was never decided.
+// A ring for each attempt: whole, nearly closed, broken, patched, or only dotted when it was never decided.
 const RINGS: Record<Fate, string> = {
   held: '<circle cx="8" cy="8" r="5.5"/>',
+  // Nearly: a sliver is missing.
+  close: '<path d="M12.5 4.9A5.5 5.5 0 1 1 9.6 2.7"/>',
   broke: '<path d="M10.6 3.1A5.5 5.5 0 1 0 13.4 7M10.6 3.1l1.7-2M13.4 7l2.2-.9"/>',
   mended: '<circle cx="8" cy="8" r="5.5"/><path d="M9.5 1.2l3.8 3M12.3 2.6l-1.6 2.6"/>',
   open: '<circle cx="8" cy="8" r="5.5" stroke-dasharray="1.5 3"/>',
@@ -33,7 +35,7 @@ function trial(a: Answer, go: Links): HTMLElement | null {
   const t = a.trial;
   if (!t) return null;
   const more = t.checks.some((c) => c.fate === "open") || !t.checks.some((c) => c.name.startsWith("How fast"));
-  return h("details", { class: `trial ${t.fate}`, open: t.fate === "broke" || t.fate === "mended" ? "" : null },
+  return h("details", { class: `trial ${t.fate}`, open: t.fate !== "held" ? "" : null },
     h("summary", {}, h("span", { class: "rings" }, ...t.checks.map((c) => ring(c.fate))), h("span", {}, t.text)),
     h("ul", {}, ...t.checks.map((c) => h("li", {}, ring(c.fate), h("div", {}, h("strong", {}, `${c.name}: ${c.fate === "open" ? "not decided" : c.fate}`), h("p", {}, c.text))))),
     more ? h("button", { class: "small", onclick: () => go.challenge() }, "Try everything to break it") : "");

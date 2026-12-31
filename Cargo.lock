@@ -361,7 +361,7 @@ dependencies = [
 
 [[package]]
 name = "mesh-cli"
-version = "0.7.1"
+version = "0.8.0"
 dependencies = [
  "cranelift-codegen",
  "cranelift-frontend",
@@ -375,7 +375,7 @@ dependencies = [
 
 [[package]]
 name = "mesh-core"
-version = "0.7.1"
+version = "0.8.0"
 dependencies = [
  "libm",
  "rayon",
@@ -384,7 +384,7 @@ dependencies = [
 
 [[package]]
 name = "mesh-web"
-version = "0.7.1"
+version = "0.8.0"
 dependencies = [
  "mesh-core",
  "serde_json",

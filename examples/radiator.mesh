@@ -28,6 +28,7 @@ watch head   = average warm in sphere(3.5, 1.8, 1.7, 0.35)
 watch draught [cm/s] = average speed(air) in sphere(3.5, 1.8, 0.2, 0.3)
 
 show warm as warmth
+model room
 run 3 min
 
 why sofa

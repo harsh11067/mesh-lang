@@ -7,6 +7,7 @@
 - [Sides and walls](#sides-and-walls)
 - [Measuring](#measuring)
 - [Running](#running)
+- [What the world looks like](#what-the-world-looks-like)
 - [Questions](#questions)
 - [Units](#units)
 - [Libraries](#libraries)
@@ -89,6 +90,9 @@ let push = 3 when t < 10 else 0
 | `box(x1, y1, z1, x2, y2, z2)`, `sphere(x, y, z, radius)` | three dimensions |
 | `outside(shape)`, `a and b`, `a or b` | |
 
+A shape that has a name can be used wherever a shape can: `let lens = circle(...) and circle(...)`, then
+`watch inside = average light in lens`. Name it before you use it.
+
 | Changes in space | |
 | --- | --- |
 | `lap(u)` | spreading, evenly |
@@ -140,6 +144,42 @@ solver precise tolerance 1e-5         the default, "auto", is nearly always righ
 solver euler step 0.01
 ```
 
+## What the world looks like
+
+`model NAME` tells the Studio what the world is a model of. **It changes the picture and nothing else**; no result
+depends on it. ([What is computed and what is drawn](studio.md#what-is-physics-and-what-is-drawing).)
+
+| `model` | Dimensions | What is built |
+| --- | --- | --- |
+| `room` | 2, 3 | a room, cut open, with walls and furniture |
+| `wall` | 1 | a wall cut through, showing what it is made of |
+| `roof` | 1 | a small building under a flat roof |
+| `plate` | 2 | an upright plate on a cold foot. What `find where` placed stands out of it |
+| `cup` | 2 | a cup |
+| `lamp` | 2 | a tall glass vessel |
+| `tunnel` | 2 | a wind tunnel, from the side |
+| `sea` | 2 | open water. Walls are land |
+| `tank` | 2 | a water tank. Walls are blocks in it |
+| `river` | 2 | water between two banks. Walls are islands |
+| `bench` | 2 | a laboratory table with a screen, or a lens |
+| `town` | 2 | streets of houses |
+| `forest` | 2 | trees, as tall as the first quantity shown |
+| `ground` | 2 | a cut through the ground, with a house on top |
+| `animal` | 2 | a cat that wears the world |
+
+Regions become things by their names:
+
+| A shape or watch called something like | becomes |
+| --- | --- |
+| `heater`, `radiator`, `stove` | a radiator |
+| `window`, `glass`; `door` | an opening in the wall |
+| `desk`, `table`; `sofa`, `bed` | furniture |
+| `village`, `town`, `harbour`, `farm` | houses |
+| `school`, `hospital`, `station` | a larger building |
+| `pipe`, `cable`; `glass`, `lens` and `lamp` on a bench | what they say |
+
+Without a `model`, or with one that doesn't fit, the world is drawn as a landscape.
+
 Palettes: `thermal warmth fire leaf water wave rust town rose teal coat ink smoke viridis
 spectrum`.
 
@@ -170,8 +210,9 @@ expect desk > 9
 `scenario winter: outside = -5, wind = 3` names a set of values for `compare` and `--scenario`.
 
 After each answer come the checks that were made on it, each with its fate: `held`, `mended`,
-`broke` or `open`. The [guide](guide.md#reading-the-verdict) says how to read them. Together they
-cost about as much as a few of the answers did; what would cost more is left `open`.
+`close`, `broke` or `open`. The [guide](guide.md#reading-the-verdict) says how to read them. Together they
+cost about as much as a few of the answers did; what would cost more is left `open`. `compare` with fixed values and
+`budget` get no checks. "Not decided" means that a search had nothing to go by.
 
 ## Units
 
@@ -195,7 +236,8 @@ brings in your own, from the same folder (not in the browser).
   soil, granite, steel, stainless, aluminium, copper, silicon, each with `k`, `rho`, `cp`
 - **constants**: `gravity`, `stefan_boltzmann`, `gas_constant`, `light_speed`, `boltzmann`,
   `vacuum_permittivity`, `elementary_charge`
-- **physics**: `buoyancy`, `leaking`, `logistic`, `arrhenius`, `saturating`, `cycle`
+- **physics**: laws of heat, flow, waves, light, electricity, motion and life, [each with its source and
+  test](physics.md)
 
 ## The command line
 

@@ -1,0 +1,43 @@
+# The laws in std/physics that need no space, against values worked out by hand.
+world Laws
+use physics
+space grid 4 x 4 wrap
+vector wind [m/s] = (1, 0)
+field place = 1
+wind'   = dragging(wind, 0.1 m^-1)
+place'' = springing(place, place', 4, 0.4)
+watch dew     [Pa]      = average saturation(293.15 K)
+watch sink    [mm/s]    = average settling(0.05 mm, 1650 kg/m^3, 0.001 Pa*s, 9.81 m/s^2)
+watch deep              = average fading(2 m, 0.5 m^-1)
+watch gained  [W/m^2]   = average convecting(300 K, 290 K, 10 W/m^2/K)
+watch slowed  [m/s]     = average wind.x
+watch sprung            = average place
+watch eaten             = average predation(2, 0.5, 1, 0.25)
+watch turned            = average switching(2, 1, 3)
+watch growing           = average threshold_growth(0.5, 1, 0.2, 1)
+watch apart             = average parting(0.5, 2)
+watch excited           = average exciting(1, 0.5)
+watch recover           = average resting(1, 0.5, 0.08, 0.7, 0.8)
+watch slowly [1/s]      = average arrhenius(1e10 per s, 50 kJ/mol, 300 K)
+watch taken             = average saturating(3, 1)
+show place as wave
+solver precise tolerance 1e-5
+run 10 s
+
+# 610.94 exp(17.625 * 20 / 263.04), 2/9 * 1650 * 9.81 * (5e-5)^2 / 0.001, and 1 / (1 + 0.1 * 10).
+expect dew = 2333.4 +- 0.1
+expect sink = 8.9925 +- 0.001
+expect deep = 0.367879 +- 0.00001
+expect gained = -100 +- 0.001
+expect slowed = 0.5 +- 0.0001
+# exp(-0.2 t) (cos(w t) + 0.2 / w sin(w t)) with w = sqrt(4 - 0.04), at t = 10.
+expect sprung = 0.079116 +- 0.0001
+expect eaten = 0.666667 +- 0.00001
+expect turned = 0.888889 +- 0.00001
+expect growing = 0.375 +- 0.00001
+expect apart = 0.09375 +- 0.00001
+expect excited = 0.166667 +- 0.00001
+expect recover = 0.104 +- 0.00001
+# 1e10 * exp(-50000 / (8.314462618 * 300)).
+expect slowly = 19.697 +- 0.001
+expect taken = 0.75 +- 0.00001

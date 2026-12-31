@@ -1,0 +1,13 @@
+# A square drum in its lowest note. Exact: it comes back after 2 / (c sqrt 2), here 1.41421 / 2.
+world Drum
+use physics
+space grid 80 x 80
+field skin = sin(pi * x) * sin(pi * y)
+skin'' = waves(skin, 2)
+hold skin = 0 at left, right, top, bottom
+watch middle = skin at (0.5, 0.5)
+show skin as wave
+run 0.70710678
+
+expect middle = 1 +- 0.005
+expect middle at 0.35355339 = -1 +- 0.005

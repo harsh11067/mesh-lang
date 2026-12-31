@@ -35,6 +35,7 @@ watch over   [degC] = average slab in rect(0 cm, 0.5 cm)
 watch under  [degC] = average slab in rect(14.5 cm, 15 cm)
 watch inside [degC] = average room
 show slab as thermal
+model roof
 # Day four, three in the afternoon.
 run 87 h
 

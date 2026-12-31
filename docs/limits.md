@@ -11,8 +11,8 @@ use it as the only basis for a decision about safety.**
 - **Compressible flow, shocks, free surfaces.** A `flow` can't be squeezed. Two fluids can be
   mixed, as in the lava lamp, but there is no surface tension and no sharp interface.
 - **Turbulence models.** What the grid doesn't resolve isn't there.
-- **Solid mechanics, electromagnetism in full, radiation between surfaces, particles.** You can
-  write some wave and field equations yourself; nothing is built in.
+- **Solid mechanics, radiation between surfaces, particles.** You can write some wave and field equations yourself, and
+  the [library](physics.md) has light in a plane; nothing more is built in.
 - **Flows and vectors on irregular cells.**
 - **Big problems.** Everything runs on one computer, on the processor. Hundreds of thousands of cells
   are comfortable; tens of millions are not. In the browser each run uses a single thread. There is
@@ -20,9 +20,17 @@ use it as the only basis for a decision about safety.**
 
 ## What to keep in mind
 
-- **A verdict is about the arithmetic.** MESH checks each answer on shorter steps and on smaller cells,
+- **A verdict is about the arithmetic.** MESH checks answers on shorter steps and on smaller cells,
   or larger ones where smaller would cost too much. That finds numbers that aren't settled. It can't
-  find a cause you left out, a wrong conductivity, or a room that isn't like yours.
+  find a cause you left out, a wrong conductivity, or a room that isn't like yours. Our own roof model holds every
+  check, and [measurements at a school](roof.md#a-school-where-the-model-disagrees) found five times its effect on the
+  top of the slab.
+- **Not every answer is challenged.** `compare` with fixed values and `budget` report what was computed, without a
+  second look.
+- **The full challenge is no proof either.** `mesh challenge` adds a third grid and measures how fast the error
+  shrinks. Three points on a curve are good evidence, not certainty.
+- **The picture is not the physics.** Rooms, fins, trees and hills in the Studio are [ways of
+  showing](studio.md#what-is-physics-and-what-is-drawing) a grid of numbers.
 - **One step finer is not infinitely fine.** "Held" means the answer moved little when the cells were
   halved once. Errors shrink about four times per halving in smooth places, less near walls and
   corners.
@@ -30,12 +38,17 @@ use it as the only basis for a decision about safety.**
   described. If a cause is missing from the program, it is missing from the answer.
 - **Causes don't add up.** Without the heater the desk would be 8, without the window 12.5; those two
   effects don't sum to anything, because the terms act on each other.
+- **"Not decided" is an answer.** A search that finds no slope to follow says so. A goal met only in a sliver of a
+  parameter's range can still be stepped over. If there is a slope, but it leads away from such a sliver, MESH may
+  say that it found no way; it never says that there is none.
 - **`find` can miss the best.** With one parameter the whole range is sampled. With several, or with
   `find where`, it searches from a few starting points and may stop at a good answer that isn't the
   best one. What it reports has always been run and checked. A shape is reported next to the best
   plain one of the same amount, so you can see whether the design earns its complexity.
 - **`find where` is slow in the browser.** It takes hundreds of runs, on one thread there: a minute or
   two for the heat sink. The command line uses all of your processor.
+- **LLVM is outside the exactness guarantee.** `--backend llvm` calls your system's maths library, so its last digits can
+  differ. Everything else, the browser included, uses MESH's own.
 - **Edges act in steps.** A wall or a held shape covers a cell or it doesn't, so a parameter that
   moves one changes the result in small jumps.
 - **Chaos.** In a world that amplifies tiny differences, slopes over a long time mean little. The

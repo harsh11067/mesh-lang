@@ -104,6 +104,13 @@ pub fn check(mut prog: Program) -> Result<Checked, (Diag, Vec<crate::diag::Sourc
             Space::Grid { n, .. } => n.len(),
             Space::Cells { .. } => 2,
         };
+        if let Some((name, span)) = &prog.model {
+            let need = crate::parser::MODELS.iter().find(|m| m.0 == name).map_or(&[][..], |m| m.1);
+            if !need.contains(&dims) {
+                let fit = crate::parser::MODELS.iter().filter(|m| m.1.contains(&dims)).map(|m| m.0).collect::<Vec<_>>().join(", ");
+                return Err(Diag::new(format!("A {name} takes a world with {} dimension{}, and this one has {dims}.", need[0], if need[0] == 1 { "" } else { "s" }), *span).hint(format!("With {dims}, it can be {fit}.")));
+            }
+        }
         let props = collect_props(&prog)?;
         let mut syms = HashMap::new();
         let mut spans: HashMap<String, Span> = HashMap::new();
@@ -181,10 +188,13 @@ fn inline_functions(prog: &mut Program) -> Res<()> {
             }
             let args: Vec<Expr> = args.iter().map(|a| expand(a, funs, depth, error)).collect();
             let body = expand(&f.e, funs, depth + 1, error);
-            Some(rewrite(&body, &|y| match &y.k {
+            let mut e = rewrite(&body, &|y| match &y.k {
                 EK::Name(n, 0) => f.args.iter().position(|a| a == n).map(|i| args[i].clone()),
                 _ => None,
-            }))
+            });
+            // What a reader wrote is the call, so that is what answers point at.
+            e.span = x.span;
+            Some(e)
         })
     }
     let ex = |e: &mut Expr| *e = expand(e, &funs, 0, &error);

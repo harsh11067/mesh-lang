@@ -5,7 +5,7 @@ use crate::ast::*;
 use crate::check::{self, Checked, Sym, FUNCTIONS};
 use crate::diag::{Diag, Span};
 use crate::lexer::{lex, T};
-use crate::parser::{self, Loader, PALETTES, STATEMENTS};
+use crate::parser::{self, Loader, MODELS, PALETTES, STATEMENTS};
 use crate::report::num;
 use crate::units::{self, Unit};
 use serde_json::{json, Value};
@@ -32,6 +32,7 @@ pub const HELP: &[(&str, &str, &str)] = &[
     ("data", "Measurements of something watched. \"find ... so x fits data\" matches them.", "data desk = 0: 12, 5: 14.1, 10: 15.8"),
     ("scenario", "A named set of parameter values.", "scenario winter: outside = -5, wind = 3"),
     ("show", "What to draw, and in which colours.", "show heat as warmth"),
+    ("model", "What the world is a model of, for the Studio to draw. It changes only the picture, never a result.", "model room"),
     ("run", "For how long, or until nothing changes.", "run 40 min"),
     ("solver", "How time is stepped. \"auto\" is nearly always right.", "solver precise tolerance 1e-5"),
     ("unit", "Declares units of your own.", "unit people"),
@@ -238,6 +239,9 @@ pub fn complete(name: &str, text: &str, offset: usize, loader: Loader) -> Vec<Ch
     }
     if words.last() == Some(&"as") {
         return list(PALETTES, "palette");
+    }
+    if first == "model" {
+        return MODELS.iter().map(|m| (m.0.to_string(), "word", m.2.to_string())).collect();
     }
     if first == "use" {
         return crate::STDLIB.iter().map(|l| (l.0.to_string(), "library", String::new())).collect();

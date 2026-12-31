@@ -68,6 +68,8 @@ pub struct Answer {
     pub(crate) found: Option<Vec<(usize, f64)>>,
     pub(crate) errors: Vec<f64>,
     pub(crate) designs: Vec<(String, Vec<u32>)>,
+    /// The search had nothing to go by, so not finding anything means little.
+    pub undecided: bool,
 }
 
 /// One attempt to break an answer.
@@ -82,6 +84,8 @@ pub enum Fate {
     Held,
     /// The first answer broke, and the one given here is what replaced it.
     Mended,
+    /// It missed, but only by a little: true at one resolution and just untrue at another.
+    Close,
     Broke,
     /// It could not be decided, or would have cost too much.
     Open,
@@ -91,6 +95,7 @@ impl Fate {
         match self {
             Fate::Held => "held",
             Fate::Mended => "mended",
+            Fate::Close => "close",
             Fate::Broke => "broke",
             Fate::Open => "open",
         }
@@ -123,6 +128,8 @@ pub struct Asker<'a> {
     pub(crate) loose: f64,
     pub(crate) place: Option<Arc<Placed>>,
     pub(crate) most: usize,
+    /// How much work a check may still take to look at its own advice.
+    pub(crate) spare: f64,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -163,6 +170,27 @@ pub(crate) fn cap(s: &str) -> String {
     c.next().map_or(String::new(), |f| f.to_uppercase().collect::<String>() + c.as_str())
 }
 
+/// What a search came back with.
+pub(crate) struct Searched {
+    pub best: Tried,
+    /// For one parameter, everything tried across its range.
+    pub scan: Vec<Tried>,
+    pub start: Tried,
+    /// Nothing worked, and nothing pointed anywhere either.
+    pub flat: bool,
+}
+
+/// Whether tries tell a search nothing: they all miss by as good as the same amount. The world
+/// as it is misses by 1.
+fn flat(tries: &[Tried]) -> bool {
+    let mut w: Vec<f64> = tries.iter().map(Tried::worst).filter(|w| w.is_finite()).collect();
+    w.sort_by(f64::total_cmp);
+    let (Some(lo), Some(hi)) = (w.first(), w.last()) else { return true };
+    let mid = w[w.len() / 2];
+    let same = w.iter().filter(|x| (**x - mid).abs() <= 1e-3).count();
+    *hi < 0.0 && (hi - lo <= 0.02 || same * 10 >= w.len() * 8)
+}
+
 /// One evaluation of a design.
 #[derive(Clone)]
 pub(crate) struct Tried {
@@ -194,11 +222,11 @@ pub(crate) struct Problem<'q> {
 
 impl<'a> Asker<'a> {
     pub fn new(m: Arc<Model>, p: Vec<f64>, progress: Watcher<'a>) -> Asker<'a> {
-        Asker { m, p, progress, runs: AtomicUsize::new(0), usual: AtomicUsize::new(0), work: AtomicU64::new(0), fine: 0.0, loose: 0.0, place: None, most: 0 }
+        Asker { m, p, progress, runs: AtomicUsize::new(0), usual: AtomicUsize::new(0), work: AtomicU64::new(0), fine: 0.0, loose: 0.0, place: None, most: 0, spare: 0.0 }
     }
 
     pub(crate) fn at(&self, p: Vec<f64>) -> Asker<'a> {
-        Asker { fine: self.fine, loose: self.loose, place: self.place.clone(), most: self.most, ..Asker::new(self.m.clone(), p, self.progress) }
+        Asker { fine: self.fine, loose: self.loose, place: self.place.clone(), most: self.most, spare: self.spare, ..Asker::new(self.m.clone(), p, self.progress) }
     }
     /// The same question on cells `by` times smaller.
     pub(crate) fn on_cells(&self, by: f64) -> Option<Asker<'a>> {
@@ -636,19 +664,20 @@ impl<'a> Asker<'a> {
         for i in 0..prog.params.len() {
             self.step(&format!("Trying {} on its own", prog.params[i].name), i as f64 / prog.params.len() as f64)?;
             let sub = self.at(self.p.clone());
-            let t = sub.solve(&[i], None, std::slice::from_ref(goal))?;
+            let found = sub.solve(&[i], None, std::slice::from_ref(goal))?;
+            let (t, flat) = (found.best, found.flat);
             self.owe(&sub);
-            let to = prog.params[i].lo + t.0.x[0] * (prog.params[i].hi - prog.params[i].lo);
+            let to = prog.params[i].lo + t.x[0] * (prog.params[i].hi - prog.params[i].lo);
             let mut p = self.p.clone();
             p[i] = to;
             let got = self.plain(&p).ok().and_then(|r| self.number(a, &r).ok()).map_or("-".into(), |v| self.show(v, &u));
-            ways += usize::from(t.0.ok());
-            rows.push(vec![prog.params[i].name.clone(), self.show_param(i, self.p[i]), if t.0.ok() { format!("{} would do it", self.show_param(i, to)) } else { "not enough on its own".into() }, got]);
+            ways += usize::from(t.ok());
+            rows.push(vec![prog.params[i].name.clone(), self.show_param(i, self.p[i]), if t.ok() { format!("{} would do it", self.show_param(i, to)) } else if flat { "makes no difference I could see".into() } else { "not enough on its own".into() }, got]);
         }
         rows.sort_by_key(|r| !r[2].ends_with("do it"));
         let mut x = self.answer(
             format!("{} is {}, which misses by {}. {}", cap(&self.said(a)), self.show(v, &u), num(-gap / u.factor), match ways {
-                0 => "No single parameter can fix that within its range.".into(),
+                0 => "I found no single parameter that fixes that within its range.".into(),
                 1 => "One parameter could fix that on its own.".into(),
                 n => format!("Any of {n} parameters could fix that on its own."),
             }),
@@ -894,9 +923,8 @@ impl<'a> Asker<'a> {
         self.measure(pb, x, &r).ok()
     }
 
-    /// Finds parameters. Returns the best design, whether anything moved, and (for a single
-    /// parameter) everything tried on the way.
-    fn solve(&self, params: &[usize], objective: Option<&Objective>, goals: &[Goal]) -> Res<(Tried, Vec<Tried>, Tried)> {
+    /// Finds parameters.
+    fn solve(&self, params: &[usize], objective: Option<&Objective>, goals: &[Goal]) -> Res<Searched> {
         let prog = &self.m.c.prog;
         let base = self.plain(&self.p)?;
         let x0: Vec<f64> = params.iter().map(|i| ((self.p[*i] - prog.params[*i].lo) / (prog.params[*i].hi - prog.params[*i].lo)).clamp(0.0, 1.0)).collect();
@@ -913,13 +941,14 @@ impl<'a> Asker<'a> {
         let pb = Problem { params: params.to_vec(), goals, objective, x0: x0.clone(), scale, fscale };
         let start = self.measure(&pb, &x0, &base)?;
         if objective.is_none() && start.ok() {
-            return Ok((start.clone(), vec![], start));
+            return Ok(Searched { best: start.clone(), scan: vec![], start, flat: false });
         }
         if params.len() == 1 {
             let (t, scan) = self.solve_one(&pb, &start)?;
-            return Ok((t, scan, start));
+            return Ok(Searched { flat: !t.ok() && flat(&scan), best: t, scan, start });
         }
-        Ok((self.solve_many(&pb, &start)?, vec![], start))
+        let (best, tries) = self.solve_many(&pb, &start)?;
+        Ok(Searched { flat: !best.ok() && flat(&tries), best, scan: vec![], start })
     }
 
     fn solve_one(&self, pb: &Problem, start: &Tried) -> Res<(Tried, Vec<Tried>)> {
@@ -1087,7 +1116,7 @@ impl<'a> Asker<'a> {
 
     /// Sequential quadratic programming inside a trust region, started from where things
     /// stand and from the most promising of a spread of other designs.
-    fn solve_many(&self, pb: &Problem, start: &Tried) -> Res<Tried> {
+    fn solve_many(&self, pb: &Problem, start: &Tried) -> Res<(Tried, Vec<Tried>)> {
         let n = pb.params.len();
         let count = (10 * n).min(48);
         let done = AtomicUsize::new(0);
@@ -1101,6 +1130,7 @@ impl<'a> Asker<'a> {
         .flatten()
         .collect();
         others.sort_by(|a, b| a.merit().total_cmp(&b.merit()));
+        let mut tries = others.clone();
         let rest = others.split_off(others.len().min(if pb.objective.is_some() { 2 } else { 1 }));
         let mut starts = vec![start.clone()];
         starts.extend(others);
@@ -1111,7 +1141,9 @@ impl<'a> Asker<'a> {
             self.step("Not there yet, so looking further", 0.3)?;
             let mut far: Vec<Vec<f64>> = (0..1usize << n.min(5)).map(|c| (0..n).map(|d| if d < 5 { (c >> d & 1) as f64 } else { 0.5 }).collect()).collect();
             far.extend((count..3 * count).map(|k| (0..n).map(|d| halton(k + 1, d)).collect()));
-            let mut far: Vec<Tried> = each(&far, |x| self.attempt(pb, x)).into_iter().flatten().chain(rest).collect();
+            let mut far: Vec<Tried> = each(&far, |x| self.attempt(pb, x)).into_iter().flatten().collect();
+            tries.extend(far.iter().cloned());
+            far.extend(rest);
             far.sort_by(|a, b| a.merit().total_cmp(&b.merit()));
             far.truncate(5);
             let other = self.downhill_from(pb, far, (0.4, 1.0))?;
@@ -1119,7 +1151,7 @@ impl<'a> Asker<'a> {
                 best = other;
             }
         }
-        Ok(best)
+        Ok((best, tries))
     }
 
     fn downhill_from(&self, pb: &Problem, starts: Vec<Tried>, (from, to): (f64, f64)) -> Res<Tried> {
@@ -1186,7 +1218,7 @@ impl<'a> Asker<'a> {
     fn find(&self, params: &[usize], objective: Option<&Objective>, goals: &[Goal]) -> Res<Answer> {
         let prog = &self.m.c.prog;
         self.step("Running the world as it is", 0.02)?;
-        let (t, scan, start) = self.solve(params, objective, goals)?;
+        let Searched { best: t, scan, start, flat } = self.solve(params, objective, goals)?;
         let names = params.iter().map(|i| prog.params[*i].name.clone()).collect::<Vec<_>>().join(", ");
         let goal_said = |ok: bool| goals.iter().map(|g| self.goal_text(g)).fold(vec![], |mut v, g| {
             if !v.contains(&g) {
@@ -1244,6 +1276,9 @@ impl<'a> Asker<'a> {
         let edges: Vec<String> = params.iter().zip(&t.x).filter(|(_, x)| **x < 1e-6 || **x > 1.0 - 1e-6).map(|(i, x)| format!("{} is at the {} end of its range, so a wider range might do better.", prog.params[*i].name, if *x < 0.5 { "low" } else { "high" })).collect();
         let head = if t.ok() {
             format!("Set {}.", params.iter().zip(&changes).map(|(i, c)| format!("{} to {} (now {})", c.0, c.2, self.show_param(*i, self.p[*i]))).collect::<Vec<_>>().join(", "))
+        } else if flat {
+            let what: Vec<String> = goals.iter().filter_map(|g| if let Goal::Cmp { a, .. } = g { Some(self.said(a)) } else { None }).collect();
+            format!("Not decided. None of {} tries reached {}, and {} hardly moved between them, so nothing showed me where to look. A value that works may be hidden in a narrow range I stepped over.", self.runs.load(Ordering::Relaxed), goal_said(false), what.first().map_or("the result".into(), |w| w.clone()))
         } else {
             format!("I found no way to reach {} by changing {names} within {} allowed range{}, in {} tries. The closest has {}.", goal_said(false), if params.len() == 1 { "its" } else { "their" }, if params.len() == 1 { "" } else { "s" }, self.runs.load(Ordering::Relaxed), changes.iter().map(|c| format!("{} = {}", c.0, c.2)).collect::<Vec<_>>().join(", "))
         };
@@ -1259,7 +1294,11 @@ impl<'a> Asker<'a> {
         parts.extend(edges.into_iter().filter(|_| !t.ok() || objective.is_some()).map(Part::Text));
         let mut a = self.answer(head, parts);
         a.ok = Some(t.ok());
-        if !t.ok() {
+        if flat {
+            a.ok = None;
+            a.undecided = true;
+            a.trial.push(Check { name: "A wider search", fate: Fate::Open, text: format!("{} missed too, all by nearly the same amount. With no slope to follow, more tries like these can't settle it. Give {} a narrower range around where you expect an effect, and ask again.", if params.len() == 1 { "Looking between the first tries" } else { "The corners of the ranges and a denser spread of designs" }, if params.len() == 1 { names.clone() } else { "the parameters".into() }) });
+        } else if !t.ok() {
             a.trial.push(Check { name: "A wider search", fate: Fate::Held, text: format!("{} found nothing that works either. That is a search, not a proof that nothing would.", if params.len() == 1 { "Looking between the first tries, and closely around the best of them," } else { "The corners of the ranges, a denser spread of designs, and a walk downhill from the five most promising" }) });
         }
         a.found = Some(params.iter().map(|i| (*i, p[*i])).collect());
@@ -1756,6 +1795,13 @@ impl<'a> Asker<'a> {
                 beaten = Some(name.clone());
             }
         }
+        // Did anything say where to put it? If no place matters to first order, the search was blind.
+        let blind = !best.2 && objective.is_none() && {
+            let mut r = self.tape(&self.p)?;
+            let gap = goals.iter().map(|g| self.margin(g, &r, &self.p).map(|m| (-m.0).max(0.0))).collect::<Res<Vec<f64>>>()?.into_iter().fold(0.0, f64::max);
+            let pull: f64 = look(&mut r)?.iter().enumerate().filter(|(i, _)| free[*i]).map(|(i, g)| g.abs() * area(i)).sum();
+            pull < 1e-3 * gap
+        };
         let fu = prog.fields[fi].unit.clone().unwrap_or_else(Unit::none);
         let shown = self.show(to, &fu);
         let mut rows = vec![];
@@ -1780,6 +1826,8 @@ impl<'a> Asker<'a> {
             format!("Nothing needs to change: {goal_text} already holds.")
         } else if best.2 {
             format!("Set {field} = {shown} on {:.1}% of the world ({}), as marked.", share, plural(best.0.len(), "cell"))
+        } else if blind {
+            format!("Not decided. None of {} tries reached {goal_text}, and no place seemed to matter more than any other, so nothing showed me where to put {field} = {shown}.", self.runs.load(Ordering::Relaxed))
         } else {
             format!("I found no way to reach {goal_text} using {:.1}% of the world, in {} tries. The best I found is marked.", budget * 100.0, self.runs.load(Ordering::Relaxed))
         };
@@ -1792,8 +1840,11 @@ impl<'a> Asker<'a> {
             parts.extend(self.slipping(goals, &after).map(Part::Warning));
         }
         let mut a = self.answer(head, parts);
-        a.ok = Some(best.2);
-        if !designs.is_empty() {
+        a.ok = if blind { None } else { Some(best.2) };
+        a.undecided = blind;
+        if blind {
+            a.trial.push(Check { name: "A race against plain shapes", fate: Fate::Open, text: "Bars, blocks, edges and rings all missed as well. With no slope to follow, that settles nothing.".into() });
+        } else if !designs.is_empty() {
             a.trial.push(match beaten {
                 Some(name) => Check { name: "A race against plain shapes", fate: Fate::Mended, text: format!("A plain shape did better than anything I grew, so it is the answer: {name}.") },
                 None if raced => Check { name: "A race against plain shapes", fate: Fate::Held, text: format!("Bars, plates, blocks and edges of the same amount all do worse. The best of them was {}.", designs[0].0) },

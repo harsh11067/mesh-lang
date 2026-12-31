@@ -160,6 +160,8 @@ fn describe(m: &Model, p: &[f64]) -> Value {
         "duration": q.run.duration, "steady": q.run.steady, "time": unit(q.run.unit.as_ref().unwrap_or(&none)),
         "kernels": m.l.kernels.iter().filter(|k| !k.ops.is_empty()).count(),
         "open": q.opens.iter().map(|o| [o.0.dim, o.0.hi as u8]).collect::<Vec<_>>(),
+        "model": q.model.as_ref().map(|m| &m.0),
+        "base": q.fills.iter().rfind(|f| f.within.is_none()).map(|f| &f.material),
         "regions": ide::regions(c, p),
         "values": &p[..q.params.len()],
     })

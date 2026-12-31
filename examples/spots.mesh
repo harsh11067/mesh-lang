@@ -21,6 +21,7 @@ start food = 0.5 in circle(0.5, 0.5, 0.2)
 
 watch coat = average dye
 show dye as coat
+model animal
 run 2400
 
 why coat

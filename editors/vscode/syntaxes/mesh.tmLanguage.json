@@ -6,7 +6,7 @@
     { "name": "string.quoted.double.mesh", "begin": "\"", "end": "\"|$" },
     { "match": "^(why not|why|find where|find|when|budget|how sure|compare|expect)\\b", "name": "keyword.control.question.mesh" },
     { "match": "^(field|vector|flow|param|let|table|watch|tally|material|scenario|world|unit)\\s+([\\p{L}_][\\p{L}\\p{N}_]*)", "captures": { "1": { "name": "keyword.other.mesh" }, "2": { "name": "variable.other.definition.mesh" } } },
-    { "match": "^(space|fill|start|wall|hold|open|slip|data|show|run|solver|use)\\b", "name": "keyword.other.mesh" },
+    { "match": "^(space|fill|start|wall|hold|open|slip|data|show|model|run|solver|use)\\b", "name": "keyword.other.mesh" },
     { "match": "^([\\p{L}_][\\p{L}\\p{N}_]*)('{1,2})", "captures": { "1": { "name": "variable.other.definition.mesh" }, "2": { "name": "keyword.operator.rate.mesh" } } },
     { "match": "\\[[^\\]\\n]*\\]", "name": "support.type.unit.mesh" },
     { "match": "\\b(circle|rect|line|box|sphere|sin|cos|tan|exp|log|sqrt|abs|tanh|floor|step|min|max|clamp|mod|noise|lap|spread|carry|grad|div|curl|speed|dot|pressure)(?=\\()", "name": "support.function.mesh" },

@@ -116,6 +116,19 @@ holds: the same causes lead, the goal is still met, the moment hasn't moved. A `
 searched again more closely. A fit is started from elsewhere. A shape is carried over to the finer
 grid, along with its best plain rival.
 
+A check that fails looks for a value that would work where it failed, and tries that value one level further: on cells
+a third of the size, or with steps shorter still. If it fails there too, the answer says so and calls itself broken. This
+came from a wildfire that asked for damp = 0.85 on its own grid, 1.02 on the next, and more on the one after: the fire jumped
+from cell to cell, so the number belonged to the grid.
+
+How far off is "close"? A goal missed by less than a thousandth of the way it had to go still holds, by up to a
+twentieth is `close`, and beyond that is `broke`. For `why`, a reading that moved by more than a twentieth of its biggest cause is
+`close`; if the order of causes changes, it is `broke`. For `when`, a moment that moved by more than half a percent of the run is `close`.
+
+A search can also have nothing to say. If all tries miss and the reading hardly differs between them, there was no slope to
+follow, and running the same blind search on finer cells would only look like evidence. The answer is then "not decided",
+and it isn't challenged.
+
 Every check has a price, counted in arithmetic operations rather than seconds so that the same
 question gets the same checks on every computer. Together they may cost up to three times what the
 answer did, or a fixed amount if that is more. When smaller cells are beyond that, larger ones are tried
@@ -124,9 +137,10 @@ instead. Larger cells can speak for an answer but not against it: a disagreement
 
 ## The Studio
 
-TypeScript without a framework: CodeMirror for text, and a WebGL 2 renderer written for this. Flat
-worlds are drawn as landscapes: the last quantity in `show` sets the height as well as the colour,
-the sun casts real shadows over it, and lines join equal values. In three dimensions, rays pass
-through nested shells of equal value. Heights have no scale of their own; "Relief" flattens them. Each
-question runs in its own worker, so the page never waits. Links made with Share contain the whole
+TypeScript without a framework: CodeMirror for text, and a WebGL 2 renderer written for this.
+[model.ts](../studio/src/model.ts) builds the thing that `model` names, out of triangles, around the regions and walls of the program; its
+surfaces look their colours up in the computed field. As a landscape, the last quantity in `show` sets the height as well as the
+colour. In three dimensions, rays pass through nested shells of equal value. All of that is [presentation](studio.md#what-is-physics-and-what-is-drawing):
+the simulation doesn't know about it. If WebGL 2 is missing, or the graphics driver takes it away, [flat.ts](../studio/src/flat.ts)
+draws the same values as a plain picture and says why. Each question runs in its own worker, so the page never waits. Links made with Share contain the whole
 program in compressed form after the `#`, which browsers don't send to the server.

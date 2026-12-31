@@ -1,0 +1,14 @@
+# Water through 2 m of sand, under 0.2 bar more on the left. Darcy: 1e-11 / 1e-3 * 2e4 / 2 = 1e-4 m/s.
+world Seepage
+use physics
+space grid 40 x 10 size 2 m x 0.5 m
+field press [Pa] = 0
+press' = 1 m^2/s * lap(press)
+hold press = 20000 at left
+hold press = 0 at right
+let water = darcy(press, 1e-11 m^2, 0.001 Pa*s)
+watch rate [mm/s] = average water.x in rect(0.5 m, 0, 1.5 m, 0.5 m)
+show press as water
+run until steady
+
+expect rate = 0.1 mm/s +- 0.0001

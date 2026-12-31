@@ -24,6 +24,7 @@ watch through = total there in rect(2, 0, 4, 3)
 watch all     = total there
 
 show sqrt(there) as viridis
+model bench
 run 0.12
 
 why through

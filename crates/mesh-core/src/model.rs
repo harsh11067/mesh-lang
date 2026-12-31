@@ -45,6 +45,8 @@ pub struct Opts {
     pub fine: f64,
     /// Errors in time this many times larger than usual (0: as usual), for a first look.
     pub loose: f64,
+    /// Give up once this much work is done (0: never), counted as `Run::work` does.
+    pub cap: f64,
 }
 
 #[derive(Clone)]
@@ -414,7 +416,10 @@ impl Run {
         // Where few steps would do, watching the error costs next to nothing, and plain steps
         // would leave a bias of their own size in every answer.
         let few = self.end / explicit.min(coarse) < 2000.0 * self.fine();
-        let lively = spec.solver == Solver::Auto && (l.bounds.varies || few) && !l.leapfrog && !spec.steady && spec.dt.is_none();
+        // Waves that need many steps keep their energy better without corrections; a swing that
+        // needs few would be visibly off in its timing.
+        let swings = l.has_second && !l.has_vector && few;
+        let lively = spec.solver == Solver::Auto && (l.bounds.varies || few) && (!l.leapfrog || swings) && !spec.steady && spec.dt.is_none();
         let mut me = Method { limit: explicit, precise: spec.solver == Solver::Precise || lively, implicit: false };
         if l.implicit.is_some() && spec.solver != Solver::Euler {
             let other = self.limit(true)?;
@@ -579,6 +584,9 @@ impl Run {
             self.snapshot(self.steps.len());
             if self.opts.most > 0 && self.steps.len() > self.opts.most {
                 return Err(Diag::plain(format!("Things change too fast to follow after t = {}.", crate::report::num(self.t))));
+            }
+            if self.opts.cap > 0.0 && self.steps.len() % 64 == 0 && self.work() > self.opts.cap {
+                return Err(Diag::plain("This would cost more than it may."));
             }
             if self.steps.len() > 20_000_000 {
                 return Err(Diag::plain("This needs more than 20 million time steps.").hint("Use a coarser grid or a shorter run, or \"solver precise\"."));

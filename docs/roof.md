@@ -1,7 +1,9 @@
 # A hot roof in Hyderabad
 
 A top-floor room under a bare concrete roof is an oven in April. White paint is the cheap fix.
-This page works out what it does, and it is just as much about how far to believe that.
+This page works out what it does, and it is just as much about how far to believe that. The short
+answer: it helps, and [measurements at a school](#a-school-where-the-model-disagrees) say it helps more than
+this model finds.
 
 ![The roof slab in the Studio on the fourth afternoon, hot side up, with the temperature of the room below](images/roof.png)
 
@@ -78,8 +80,9 @@ without it, it would be 35.78.
 Set white to 0.6942 (now 0.35).
   held    Shorter steps. With steps half as long, the highest inside is 38.5 degC, so it
           still works.
-  held    Smaller cells. On cells half the size, the highest inside is 38.51 degC, a hair
-          short: 0.274% of the way it had to go. white = 0.6955 would meet it there too.
+  close   Smaller cells. On cells half the size, the highest inside is 38.51 degC, just
+          short: 0.274% of the way it had to go. white = 0.6955 would meet it there, and
+          still does on cells a third of the size.
 ```
 
 So paint has to stay whiter than about 0.7 to keep the room under 38.5 °C. Fresh white paint does that.
@@ -103,13 +106,66 @@ The highest inside is 41.51 +- 0.56 K. Nine in ten plausible worlds give between
 That is useful before anybody climbs a ladder: measuring how much light the bare roof reflects is worth
 more than anything else.
 
-## Compared with a real one
+## Compared with real ones
 
-The nearest published measurement we could read in full is a pilot on 25 low-income homes in Hyderabad, where
+### A school where the model disagrees
+
+Two classrooms of a school near Hyderabad were measured from March to May 2014, one under a white
+roof and one under a dark one. A reader of this page pointed us to the study: 150 mm of
+uninsulated concrete, with 0.4 of the sunlight reflected before and 0.6 after. We gave the model those three
+numbers and changed nothing else.
+
+| Average cooling | Model | Measured | The model finds |
+| --- | --- | --- | --- |
+| air in the room | 0.9 °C | 2.1 °C | less than half |
+| top of the roof | 2.4 °C | 12.3 °C | a fifth |
+
+**The model falls far short, and we have not tuned it to hide that.** The arithmetic is not the reason: the same
+numbers come out on finer cells and with shorter steps. So the gap lies in what the model assumes, in
+what was measured, or in what is being compared.
+
+We tried the explanations we could think of, one on top of the other:
+
+| | Air in the room | Top of the roof |
+| --- | --- | --- |
+| the model, day and night | 0.9 °C | 2.4 °C |
+| counting only nine to four, when a classroom is in use | 1.1 °C | 5.3 °C |
+| and with hardly any wind over the roof (`wind = 5`) | 1.5 °C | 7.4 °C |
+| and with the sun of a clear day (1000 instead of 910 W/m² at noon) | 1.7 °C | 8.0 °C |
+| **measured** | **2.1 °C** | **12.3 °C** |
+
+Even all of them together don't reach the measurement, and none of them is known to be true of that school. What
+is left may be the coating (more than 0.6 when new), other differences between the two rooms, such as shade
+or an open door, or something this model doesn't have. We don't know which.
+
+**What this means for you:** believe the direction, that white is cooler and that the top of the slab gains most.
+Don't believe the size. If the school is right, this page *understates* what paint does.
+
+To see for yourself:
+
+```text
+mesh run examples/roof.mesh --no-ask --set white=0.4
+mesh run examples/roof.mesh --no-ask --set white=0.6
+```
+
+**The study:** V. Garg, R. Kotharkar, J. Sathaye and others, "Assessment of the impact of cool roofs in rural
+buildings in India", *Energy and Buildings* 114 (2016) 156-163
+([publisher](https://www.sciencedirect.com/science/article/abs/pii/S0378778815300724),
+[ResearchGate](https://www.researchgate.net/publication/282620876_Assessment_of_the_Impact_of_Cool_Roofs_in_Rural_Buildings_in_India),
+[Academia](https://www.academia.edu/113798994/Assessment_of_the_impact_of_cool_roofs_in_rural_buildings_in_India)).
+**What we could check:** the 2.1 °C stands in a [summary by Sustainable Energy for
+All](https://www.seforall.org/data-stories/chilling-prospects-data-story-sustainable-cooling-in-schools),
+which adds a peak of 5 °C. We could not open the paper itself. The 12.3 °C, the slab and the two reflectivities come
+from the reader and from search results that quote it. If you have the paper and we have something wrong,
+please [tell us](https://github.com/harsh11067/mesh-lang/issues).
+
+### Homes where it happens to agree
+
+A pilot on 25 low-income homes in Hyderabad found that
 [cool roofs kept the indoor air 2 °C cooler on average](https://www.nrdc.org/bio/anjali-jaiswal/new-cool-roof-programs-india-hyderabad-part-1).
-This model says 1.8 °C. Treat that as a sign that nothing is badly wrong, **not as a validation**: those
-homes were covered with a white membrane rather than paint, they aren't this room, and their
-slabs and weather are unknown to us. Nothing in the model was adjusted to meet that number.
+With paint going from 0.35 to 0.75, this model says 1.8 °C. **That is not a validation**, and after the school
+it is weaker than it looks: those homes were covered with a white membrane rather than paint, they aren't this
+room, and their slabs and weather are unknown to us.
 
 ## What it leaves out
 

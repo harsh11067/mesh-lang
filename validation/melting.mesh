@@ -1,0 +1,15 @@
+# Ice at its melting point, warmed from one side to 20 degC (Stefan's problem). Exact: water
+# reaches 2 L sqrt(a t), where L exp(L^2) erf(L) = cp * 20 / (latent * sqrt(pi)): L = 0.341025,
+# so 2.1133 cm after two hours. Melting over 0.1 K instead of at one point makes it a little less.
+world Melting
+use physics
+space grid 200 size 5 cm
+field temp [degC] = -0.05
+let diffuse = 0.56 W/m/K / (1000 kg/m^3 * 4200 J/kg/K)
+temp' = diffuse * lap(temp) / slush(temp, 0 degC, 0.1 K, 334000 J/kg, 4200 J/kg/K)
+hold temp = 20 at left
+watch water [cm] = total melted(temp, 0 degC, 0.1 K)
+show temp as warmth
+run 2 hour
+
+expect water = 2.113 cm +- 0.04 cm

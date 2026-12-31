@@ -1,0 +1,17 @@
+# A standing light wave in glass of index 1.5, by Maxwell's equations. Exact: it comes back
+# after 1.5 / sqrt(2) = 1.06066, and energy goes from the electric to the magnetic field and back.
+world Light
+use physics
+space grid 64 x 64 wrap
+field electric = cos(2 * pi * x) * cos(2 * pi * y)
+vector magnetic
+param index = 1.5 from 1 to 3
+magnetic' = induction(electric)
+electric' = curl(magnetic) / index^2
+watch middle = electric at (0.0078125, 0.0078125)
+watch energy = total index^2 * electric^2 + dot(magnetic, magnetic)
+show electric as wave
+run 1.06066017
+
+expect middle = 0.9976 +- 0.002
+expect energy = 0.5625 +- 0.001

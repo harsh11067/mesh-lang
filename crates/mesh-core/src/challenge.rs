@@ -11,7 +11,7 @@ use crate::ast::*;
 use crate::diag::Res;
 use crate::model::*;
 use crate::report::{num, sig};
-use std::sync::atomic::Ordering;
+use std::sync::{atomic::Ordering, Arc};
 
 /// How much the default checks may cost, in answers.
 pub const USUAL: f64 = 3.0;
@@ -21,6 +21,8 @@ pub const ALL: f64 = 1e9;
 const SMALL: f64 = 5e8;
 /// Where checks stop being quick. Beyond it they may at most double the wait.
 const QUICK: f64 = 8e9;
+/// What it may cost to check advice that a check itself gives: a few seconds.
+const ADVICE: f64 = 8e9;
 
 /// What a second look has to say.
 struct Second {
@@ -53,12 +55,17 @@ impl<'a> Asker<'a> {
         if matches!(q.ask, Ask::CompareParam { .. } | Ask::CompareScenarios { .. } | Ask::Budget { .. }) {
             return Ok(());
         }
+        if a.undecided {
+            // Running a blind search again on other cells would only look like evidence.
+            return Ok(());
+        }
         // Someone may have been told that nothing needs to change; there is nothing to refine.
         let before = self.runs.load(Ordering::Relaxed);
         let each_run = self.work.load(Ordering::Relaxed) as f64 / before.max(1) as f64;
         self.step("Trying shorter steps", 0.1)?;
         let mut quick = self.at(self.p.clone());
         quick.fine = 2.0;
+        quick.spare = worth.max(ADVICE);
         if self.m.c.prog.run.steady {
             a.trial.push(Check { name: "Shorter steps", fate: Fate::Held, text: "Not needed: this world is solved for where it settles, not stepped there.".into() });
         } else {
@@ -70,6 +77,7 @@ impl<'a> Asker<'a> {
         let mut done = false;
         if let Some(mut fine) = self.on_cells(2.0) {
             let n = fine.m.per_step();
+            fine.spare = worth.max(ADVICE);
             fine.most = (worth / n / runs_needed(q)).clamp(2.0, 1e9) as usize;
             // Not worth starting if even as many steps as before would cost too much.
             if each_run / cells * n * runs_needed(q) <= worth {
@@ -172,6 +180,7 @@ impl<'a> Asker<'a> {
         Ok(Some(match bad {
             Some(b) => Second { fate: Fate::Broke, text: format!("{said}, and {b}. The order of the causes can't be trusted at this resolution.") },
             None if moved > 0.1 * biggest => Second { fate: Fate::Broke, text: format!("{said}. The same causes lead, but the number moved by a tenth or more of what they do, so it needs a finer world.") },
+            None if moved > 0.05 * biggest || moved > 0.01 * biggest && moved > 0.2 * u.show(v).abs() => Second { fate: Fate::Close, text: format!("{said}. The same causes lead, but don't quote the number itself to more digits than that.") },
             None => Second { fate: Fate::Held, text: format!("{said}, and the same causes lead.") },
         }))
     }
@@ -203,7 +212,7 @@ impl<'a> Asker<'a> {
         Ok(Some(match worst {
             None => Second { fate: Fate::Held, text: format!("{how} it still never happens.") },
             Some((x, y)) if (x - y).abs() <= 1e-9 * end => Second { fate: Fate::Held, text: format!("{how} nothing changes.") },
-            Some((x, y)) => Second { fate: if (x - y).abs() <= 0.02 * end { Fate::Held } else { Fate::Broke }, text: format!("{how} the moment moves from {} to {}.", self.time(x), self.time(y)) },
+            Some((x, y)) => Second { fate: if (x - y).abs() <= 0.005 * end { Fate::Held } else if (x - y).abs() <= 0.02 * end { Fate::Close } else { Fate::Broke }, text: format!("{how} the moment moves from {} to {}.", self.time(x), self.time(y)) },
         }))
     }
 
@@ -217,7 +226,7 @@ impl<'a> Asker<'a> {
         let (v, w) = (self.number(q, &self.plain(&self.p)?)?, other.number(q, &other.plain(&other.p)?)?);
         let sd = a.errors.first().copied().unwrap_or(0.0);
         let ok = (v - w).abs() <= sd;
-        Ok(Some(Second { fate: if ok { Fate::Held } else { Fate::Broke }, text: format!("{how} it is {}, {} the spread given above.", changed(&u.say(v), &u.say(w)), if ok { "well within" } else { "which is more than" }) }))
+        Ok(Some(Second { fate: if !ok { Fate::Broke } else if (v - w).abs() > 0.5 * sd { Fate::Close } else { Fate::Held }, text: format!("{how} it is {}, {} the spread given above.", changed(&u.say(v), &u.say(w)), if ok { "within" } else { "which is more than" }) }))
     }
 
     fn again_fit(&self, ids: &[usize], goals: &[Goal], q: &Question, a: &Answer, other: &Asker, how: &str) -> Res<Option<Second>> {
@@ -264,12 +273,14 @@ impl<'a> Asker<'a> {
         }
         // How far the goals got from where they were: what a miss is measured against.
         let mut miss = 0.0f64;
+        let mut gone_most = 1e-300f64;
         let mut said = vec![];
         for g in goals {
             let Goal::Cmp { a, text, .. } = g else { continue };
             let gone = (self.number(a, &after)? - self.number(a, &before)?).abs().max(1e-3 * self.number(a, &after)?.abs()).max(1e-300);
             let short = -other.margin(g, &r, &p)?.0;
             miss = miss.max(short / gone);
+            gone_most = gone_most.max(gone);
             let u = self.unit_of(a);
             let t = format!("{} is {}", self.said(a), u.say(other.number(a, &r)?));
             if !said.contains(&t) && !text.is_empty() {
@@ -302,11 +313,12 @@ impl<'a> Asker<'a> {
             return Ok(Some(Second { fate: Fate::Broke, text: format!("{said}, and a design close by does better there.") }));
         }
         if miss <= 1e-3 {
-            return Ok(Some(Second { fate: Fate::Held, text: format!("{said}, so it still works.") }));
+            return Ok(Some(Second { fate: Fate::Held, text: format!("{said}, so it still works{}.", if miss > 0.0 { ", to within a thousandth of the way it had to go" } else { "" }) }));
         }
         // A goal just met on one grid is just missed on another. For one parameter, say by how
         // much the answer itself has to move.
         let mut tip = String::new();
+        let mut lost = false;
         if let ([(i, x)], None) = (found.as_slice(), objective) {
             let q = &prog.params[*i];
             let now = self.p[*i];
@@ -330,14 +342,53 @@ impl<'a> Asker<'a> {
             }
             if let Some(v) = fixed {
                 let unit = q.unit.clone().unwrap_or_else(crate::units::Unit::none);
-                tip = format!(" {} = {} would meet it there too.", q.name, unit.say(v));
+                // Advice is an answer too, so it gets the same treatment, one level further on.
+                let level = if Arc::ptr_eq(&self.m, &other.m) { "with steps shorter still" } else { "on cells a third of the size" };
+                tip = match self.further(other, goals, &with(&self.p, &[(*i, v)]))? {
+                    None => format!(" {} = {} would meet it there. That advice has not been checked any further, which would have cost too much.", q.name, unit.say(v)),
+                    Some((short, _)) if short <= 1e-3 * gone_most => format!(" {} = {} would meet it there, and still does {level}.", q.name, unit.say(v)),
+                    Some((short, seen)) => {
+                        lost = short > 0.05 * gone_most;
+                        format!(" {} = {} would meet it there, but {level} it no longer does: {seen}. {}", q.name, unit.say(v), if lost { "The answer keeps moving, so don't rely on any of these values." } else { "Leave more room than that." })
+                    }
+                };
             }
         }
-        Ok(Some(if miss <= 0.05 {
-            Second { fate: Fate::Held, text: format!("{said}, a hair short: {}% of the way it had to go.{tip}", num(miss * 100.0)) }
+        Ok(Some(if miss <= 0.05 && !lost {
+            Second { fate: Fate::Close, text: format!("{said}, just short: {}% of the way it had to go.{tip}", num(miss * 100.0)) }
         } else {
             Second { fate: Fate::Broke, text: format!("{said}, which misses by {}% of the way it had to go.{tip}", num(miss * 100.0)) }
         }))
+    }
+
+    /// Tries parameters one level further on than `other` went: smaller cells or shorter steps still.
+    /// Says by how much the goals are missed and what they read, or nothing if that costs too much.
+    fn further(&self, other: &Asker, goals: &[Goal], p: &[f64]) -> Res<Option<(f64, String)>> {
+        let next = if Arc::ptr_eq(&self.m, &other.m) {
+            let mut n = self.at(p.to_vec());
+            n.fine = 2.0 * other.fine.max(1.0);
+            Some(n)
+        } else {
+            other.on_cells(1.5).map(|mut n| {
+                n.p[..self.m.c.prog.params.len()].copy_from_slice(&p[..self.m.c.prog.params.len()]);
+                n
+            })
+        };
+        let Some(next) = next else { return Ok(None) };
+        self.step("Checking its own advice", 0.7)?;
+        let got = next.run(&next.p, Opts { cap: other.spare, ..Default::default() });
+        other.owe(&next);
+        let Ok(r) = got else { return Ok(None) };
+        let (mut short, mut said) = (0.0f64, vec![]);
+        for g in goals {
+            let Goal::Cmp { a, .. } = g else { continue };
+            short = short.max(-next.margin(g, &r, &next.p)?.0);
+            let t = format!("{} is {}", self.said(a), self.unit_of(a).say(next.number(a, &r)?));
+            if !said.contains(&t) {
+                said.push(t);
+            }
+        }
+        Ok(Some((short, said.join(" and "))))
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -375,7 +426,7 @@ impl<'a> Asker<'a> {
         let text = format!("{how}, {}", said.join(" and "));
         Ok(Some(match (a.ok == Some(true), holds) {
             (true, true) => Second { fate: Fate::Held, text: format!("{text}, so it still works.") },
-            (true, false) if worst > -0.05 => Second { fate: Fate::Held, text: format!("{text}, a hair short: {}% of the way it had to go. Allow a little more to be safe.", num(-worst * 100.0)) },
+            (true, false) if worst > -0.05 => Second { fate: Fate::Close, text: format!("{text}, just short: {}% of the way it had to go. Allow a little more to be safe.", num(-worst * 100.0)) },
             (true, false) => Second { fate: Fate::Broke, text: format!("{text}, which misses. Ask for more than you need, or use smaller cells.") },
             (false, true) => Second { fate: Fate::Broke, text: format!("{text}, which does reach the goal.") },
             (false, false) => Second { fate: Fate::Held, text: format!("{text}, which still falls short.") },
@@ -449,10 +500,18 @@ impl Answer {
         let count = |f: Fate| self.trial.iter().filter(|c| c.fate == f).count();
         let tried = self.trial.len() - count(Fate::Open);
         let ways = plural(tried, "way");
-        Some(if count(Fate::Broke) > 0 {
+        let still = self.ok == Some(false) && (self.found.is_some() || self.place.is_some());
+        Some(if self.undecided {
+            (Fate::Open, "This is not a no. I had nothing to go by, so I can't tell.".into())
+        } else if count(Fate::Broke) > 0 {
             (Fate::Broke, "I tried to break this answer, and it broke.".into())
         } else if tried == 0 {
             (Fate::Open, "I could not put this answer to the test.".into())
+        } else if still {
+            (Fate::Held, format!("I looked again in {ways} and still found no way. That is a search, not a proof."))
+        } else if count(Fate::Close) > 0 {
+            let n = count(Fate::Close);
+            (Fate::Close, format!("I tried to break this answer in {ways}. {} came close, so leave some room.", if n == 1 && tried == 1 { "It".into() } else if n == 1 { "One".to_string() } else { format!("{n} of them") }))
         } else if count(Fate::Mended) > 0 {
             (Fate::Mended, "My first answer broke. This is the one that replaced it.".into())
         } else {

@@ -1,0 +1,16 @@
+# Water that is pushed once and then left alone. The turning of the Earth leads it round in a
+# circle, once every 2 pi / turn: after a quarter it runs south, after a whole one east again.
+world Inertia
+use physics
+space grid 8 x 8 wrap
+vector flow [m/s] = (0.2, 0)
+param turn [1/s] = 1e-4 from 0 to 2e-4
+flow' = coriolis(flow, turn)
+watch east  [m/s] = average flow.x
+watch north [m/s] = average flow.y
+show speed(flow) as wave
+solver precise
+run 62831.853 s
+
+expect east = 0.2 +- 0.0001
+expect north at 15707.963 s = -0.2 +- 0.0001

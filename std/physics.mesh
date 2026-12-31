@@ -18,3 +18,78 @@ let saturating(u, half) = u / (u + half)
 
 # A smooth on-off cycle between 0 and 1.
 let cycle(period) = 0.5 - 0.5 * cos(2 * pi * t / period)
+
+# ---- heat ----
+
+# Newton's law of cooling, per area: what the air brings to a surface.
+let convecting(temp, outside, film) = film * (outside - temp)
+
+# Stefan-Boltzmann: what a grey surface gains from surroundings at another temperature, per area.
+let radiating(temp, outside, emissivity) = emissivity * 5.670374419e-8 W/m^2/K^4 * (outside^4 - temp^4)
+
+# Beer-Lambert: how much light is left after some depth.
+let fading(depth, absorption) = exp(-absorption * depth)
+
+# The part that has melted, for something that melts over a narrow range around one temperature.
+let melted(temp, melting, range) = clamp((temp - melting) / range + 0.5, 0, 1)
+
+# How much more heat a degree takes while it melts: the latent heat, spread over that range.
+# Divide by this in the rule for the temperature (the apparent heat capacity method).
+let slush(temp, melting, range, latent, cp) = 1 + latent / (cp * range) * step(0.5 * range - abs(temp - melting))
+
+# Water vapour at saturation over water, in Pa (Magnus form, Alduchov and Eskridge 1996).
+let saturation(temp) = 610.94 Pa * exp(17.625 * (temp - 273.15 K) / (temp - 30.11 K))
+
+# ---- things that flow ----
+
+# The turning of the Earth, seen from above: to the right in the north, where turn is positive.
+let coriolis(flow, turn) = turn * (flow.y, -flow.x)
+
+# Drag that grows with the square of the speed.
+let dragging(flow, rate) = -rate * speed(flow) * flow
+
+# Darcy: seeping through soil or sand, down the slope of the pressure.
+let darcy(press, permeability, viscosity) = -(permeability / viscosity) * grad(press)
+
+# Stokes: how fast a small ball sinks. "heavier" is its density less that of the fluid.
+let settling(radius, heavier, viscosity, g) = 2 / 9 * heavier * g * radius^2 / viscosity
+
+# ---- waves, light and electricity ----
+
+# The wave equation, for a rule with two marks: u'' = waves(u, c).
+let waves(u, c) = c^2 * lap(u)
+
+# Light in a plane, with its electric field standing up (Maxwell). The magnetic field turns
+# with it: magnetic' = induction(electric), electric' = curl(magnetic) / index^2, in units
+# where light in empty space has speed 1.
+let induction(electric) = (-grad(electric).y, grad(electric).x)
+
+# Ohm: the current that a potential drives, and the heat it leaves behind (Joule).
+let ohm(potential, conductivity) = -conductivity * grad(potential)
+let joule(potential, conductivity) = conductivity * dot(grad(potential), grad(potential))
+
+# ---- motion ----
+
+# A pendulum, for a rule with two marks: angle'' = swinging(angle, length, g).
+let swinging(angle, length, g) = -g / length * sin(angle)
+
+# A spring with friction: place'' = springing(place, place', stiffness, friction).
+let springing(place, pace, stiffness, friction) = -stiffness * place - friction * pace
+
+# ---- life and chemistry ----
+
+# Growth that fails below a threshold (Allee), on its way to a ceiling.
+let threshold_growth(u, rate, threshold, ceiling) = rate * u * (u / threshold - 1) * (1 - u / ceiling)
+
+# What hunters eat, where each prey takes time to handle (Holling's second type).
+let predation(prey, hunters, rate, handling) = rate * prey * hunters / (1 + rate * handling * prey)
+
+# A switch that several must turn together (Hill).
+let switching(u, half, n) = u^n / (half^n + u^n)
+
+# A nerve or a heart: excites itself, then has to rest (FitzHugh-Nagumo).
+let exciting(u, rest) = u - u^3 / 3 - rest
+let resting(u, rest, pace, a, b) = pace * (u + a - b * rest)
+
+# Two materials that part (Allen-Cahn): each place chooses -1 or 1.
+let parting(u, width) = (u - u^3) / width^2

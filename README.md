@@ -3,8 +3,8 @@
 **Describe a physical world. Ask why it behaves that way. Discover how to change it.**
 
 A programming language where simulation, explanation and inverse design are part of the same
-program. One language. A real compiler. Questions answered through computation, and every answer
-is attacked before you get to rely on it.
+program. One language. A real compiler. Questions answered through computation, and every supported
+numerical answer is challenged before you rely on it.
 
 **[Open the Studio](https://harsh11067.github.io/mesh-lang/)** (runs in your browser, nothing to install)
 
@@ -34,6 +34,7 @@ warm' = air * lap(warm)
 
 watch desk [degC] = average warm in circle(0.75, 0.25, 0.06)
 show warm as warmth
+model room
 run 40
 
 why desk
@@ -51,13 +52,16 @@ glass": without it, it would be 12.5.
 > find heater so desk > 19 degC
 Set heater to 46.8 K/s (now 6 K/s).
 
-I tried to break this answer in 2 ways, and it held.
+I tried to break this answer in 2 ways. One came close, so leave some room.
   held    Shorter steps. With steps half as long, desk at the end is 19 degC, so it still
-          works.
-  held    Smaller cells. On cells half the size, desk at the end is 18.93 degC, a hair
-          short: 0.7642% of the way it had to go. heater = 47.15 K/s would meet it there
-          too.
+          works, to within a thousandth of the way it had to go.
+  close   Smaller cells. On cells half the size, desk at the end is 18.93 degC, just short:
+          0.7642% of the way it had to go. heater = 47.15 K/s would meet it there, and still
+          does on cells a third of the size.
 ```
+
+Read that last line again. The answer was 46.8, and the closer look says: nearly. It says by how much, what
+would do instead, and that this advice has been tried too.
 
 No language model writes these answers. Every number comes from running the world again:
 with a line switched off, with a parameter turned, or with the value that was found.
@@ -65,12 +69,25 @@ with a line switched off, with a parameter turned, or with the value that was fo
 ## It tries to break its own answers
 
 A simulation always gives you a number. Whether the number means anything is usually left to
-you. MESH runs the obvious checks itself, every time, and shows you what came back: half the
-time step, half the cell size, a wider search, a different start, the plain shape a person would
-have tried first.
+you. MESH runs the obvious checks itself and shows you what came back:
+
+| Check | What it does |
+| --- | --- |
+| numerical consistency | computes it again with half the time step |
+| spatial refinement | computes it again on cells half the size, or twice the size where that would cost too much |
+| sensitivity and other designs | do the same causes still lead? does a design close by, or a plain shape a person would draw, do as well? |
+| robustness of the search | looks again between the first tries, or starts from somewhere else |
+
+Which of these apply depends on the question. `compare` and `budget` are plain computations and get no
+challenge. Each check ends as `held`, `close`, `mended`, `broke` or `open`. If a search found nothing *and* had nothing
+to go by, MESH says "not decided" instead of "no".
 
 This is not a new kind of mathematics. People who simulate for a living do these checks by hand,
 when there is time. Here everybody gets them, without asking.
+
+**What it is not:** a proof. Even the full challenge, with its three grids, only shows that the numbers have
+settled. No check of this kind can tell whether the physics you wrote down matches reality. For that you need a
+measurement, and [it may disagree](docs/roof.md#a-school-where-the-model-disagrees).
 
 It caught us too. Version 0.6 shipped a tsunami example that said a 2.4 m quake is as much as the
 harbour can take. The first time MESH checked that answer, it broke it:
@@ -88,7 +105,9 @@ I tried to break this answer, and it broke.
 
 The sea in that example began with a cliff-edged step of water, which no grid can carry, and a
 shelf too shallow for its cells. The [example](examples/tsunami.mesh) is repaired now, and its
-answers hold. `mesh challenge` goes further than the everyday checks, `--trust` skips them.
+answers hold or come close. Later a reader found that the [wildfire](examples/wildfire.mesh) broke as well, *and* that
+the value MESH suggested instead failed one level finer. The fire burned in jumps from cell to cell. It
+burns smoothly now, and MESH checks its own suggestions. `mesh challenge` goes further than the everyday checks, `--trust` skips them.
 
 ## What you can ask
 
@@ -108,22 +127,28 @@ answers hold. `mesh challenge` goes further than the everyday checks, `--trust` 
 ## What you can describe
 
 Anything that lives on a grid and changes by a rule you can write down: heat, diffusion,
-waves, incompressible flow with buoyancy, reactions, epidemics, fire, shallow water, a
-quantum particle. Worlds have one, two or three dimensions. Units are checked: adding metres
+waves, incompressible flow with buoyancy, reactions, epidemics, fire, shallow water, freezing ground,
+light, a quantum particle. A [library of laws](docs/physics.md) saves you from writing the common ones,
+each with its source and a test. Worlds have one, two or three dimensions. Units are checked: adding metres
 to seconds is an error, and `5 cm` is `0.05 m`.
 
 | | |
 | --- | --- |
 | ![Warm air in a 3D room](docs/images/radiator.png) | ![A vortex street behind a post](docs/images/vortices.png) |
 | **[Radiator](examples/radiator.mesh)**: warm air rises, cold air falls off a window | **[Vortices](examples/vortices.mesh)**: the wake behind a post starts to swing |
-| ![A copper heat sink that MESH laid out, standing out of the plate](docs/images/heatsink.png) | ![A tsunami around an island](docs/images/tsunami.png) |
+| ![A plate on a cold pipe, with the copper that MESH laid out on it](docs/images/heatsink.png) | ![A tsunami around an island](docs/images/tsunami.png) |
 | **[Heat sink](examples/heatsink.mesh)**: MESH chose where the copper goes | **[Tsunami](examples/tsunami.mesh)**: a wave slows and grows near the coast |
 | ![Wax rising in a lava lamp](docs/images/lamp.png) | ![A front of fire crossing a field towards a village](docs/images/wildfire.png) |
 | **[Lava lamp](examples/lamp.mesh)**: warm wax is light, rises, cools and sinks | **[Wildfire](examples/wildfire.mesh)**: where should the firebreak go? |
+| ![A cut through a garden in winter, with a water pipe](docs/images/pipe.png) | ![Light waves passing through a glass lens](docs/images/lens.png) |
+| **[Frozen pipe](examples/pipe.mesh)**: how deep is deep enough? | **[Lens](examples/lens.mesh)**: light slows down in glass, so it bends |
 
-Height shows the value, so a hill is a hot place or a high wave. The colours follow the scale.
+[All eighteen](docs/worlds.md), with a link that opens each one.
 
-All sixteen are in [examples/](examples).
+`model room` or `model lamp` in a program tells the Studio what to build around the numbers. **That is a way of
+showing them, not part of the physics.** The heat sink, for example, is heat conduction in a flat plate, where copper
+makes the plate conduct better. The copper stands out of the plate so that you can see it; no fins are simulated in 3D,
+and no air flows past them. [What is computed and what is drawn](docs/studio.md#what-is-physics-and-what-is-drawing)
 
 One of them has a page of its own: [a hot roof in Hyderabad](docs/roof.md). What does a coat of
 white paint do for the room below, how sure is that, and what does the model leave out?
@@ -178,16 +203,23 @@ later stages. [How it works](docs/how-it-works.md) goes through all of it.
 
 ## Can I trust the numbers?
 
-The eight programs in [validation/](validation) reproduce exact solutions or published
+The nineteen programs in [validation/](validation) reproduce exact solutions or published
 benchmarks as part of the test suite, among them the lid-driven cavity at Reynolds number 100,
 to within 0.002. The slopes behind
 the answers are tested against finite differences. Cranelift, LLVM and the interpreter are tested
-against each other, and the browser's final watched values against the command line's. [Validation](docs/validation.md) has the table, and
+against each other, and the browser's final watched values against the command line's, to the last bit. The one
+exception is LLVM, which calls the maths library of your system. [Validation](docs/validation.md) has the table, and
 [Limits](docs/limits.md) says where not to trust it.
 
 ## Documentation
 
+**[Start here](docs/README.md)** if you are looking for something in particular.
+
 - [Guide](docs/guide.md): learn the language by building a room
+- [Worlds](docs/worlds.md): all the examples, with pictures
+- [The Studio](docs/studio.md): what is where, what is physics and what is drawing, and what to do if it stays blank
+- [Physics library](docs/physics.md): the laws you can use, with sources and tests
+- [Install and tools](docs/tools.md): command line, VS Code, other editors, AI assistants
 - [Reference](docs/reference.md): every statement, question, function and unit
 - [How it works](docs/how-it-works.md): the compiler, the solvers, and how answers are made
 - [A hot roof in Hyderabad](docs/roof.md): one question, worked through to the end
@@ -211,7 +243,8 @@ cd studio && npm ci && npm run dev               # the Studio at http://localhos
 | `crates/mesh-cli` | the `mesh` command, Cranelift and LLVM code, the editor and assistant servers |
 | `crates/mesh-web` | the same compiler for the browser |
 | `studio` | the Studio, in TypeScript without a framework |
-| `std` | libraries written in MESH: materials, constants, common physics |
+| `std` | libraries written in MESH: materials, constants, physics |
+| `examples`, `validation` | worlds to play with, and worlds with a known answer |
 
 ## Credits
 

@@ -41,9 +41,10 @@
       <div id="labels" aria-hidden="true"></div>
       <div id="legend"></div>
       <div class="views">
-        <button id="flat" aria-pressed="false" title="Look straight down">Flat</button><button id="relief" aria-pressed="true" title="Values as heights">Relief</button><button id="orbit" aria-pressed="false" title="Turn slowly">Turn</button><button id="cells" aria-pressed="false">Cells</button><button id="names" aria-pressed="true">Names</button><button id="picture">Picture</button>
+        <span role="group" aria-label="Draw the world as"><button id="model" aria-pressed="true" title="As the thing it is a model of. Furniture, trees and houses are only drawn: they change no result.">Model</button><button id="land" aria-pressed="false" title="Values as heights">Landscape</button><button id="flat" aria-pressed="false" title="A plain picture, seen from straight above">Flat</button></span><button id="orbit" aria-pressed="false" title="Turn slowly">Turn</button><button id="cells" aria-pressed="false">Cells</button><button id="names" aria-pressed="true">Names</button><button id="picture">Picture</button>
       </div>
       <label id="cut" hidden>Cut <select aria-label="Direction of the cut"><option value="1">front to back</option><option value="0">left to right</option><option value="2">top to bottom</option></select><input type="range" min="0" max="0.98" step="0.01" value="0" aria-label="Depth of the cut"></label>
+      <div id="note" role="status"><p>Loading the compiler and the first world.</p></div>
       <div id="spot" hidden></div>
       <div id="trouble" hidden role="alert"></div>
     </div>

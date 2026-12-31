@@ -1,0 +1,14 @@
+# A thin plate that radiates from both sides into empty space. Exact: 1/T^3 = 1/T0^3 + 3 k t
+# with k = 2 * 0.9 * 5.670374419e-8 / (2.43e6 * 0.001) = 4.200277e-11, which gives 488.84 K.
+world Radiation
+use physics
+space grid 4
+field temp [K] = 1000
+let store = 2.43e6 J/m^3/K * 1 mm
+temp' = 2 * radiating(temp, 0 K, 0.9) / store
+watch plate [K] = average temp
+show temp as fire
+solver precise
+run 60 s
+
+expect plate = 488.84 K +- 0.01

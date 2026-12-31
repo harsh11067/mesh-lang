@@ -1,0 +1,12 @@
+world Hidden
+space grid 8 x 8
+field q = 0
+param a = 0.1 from 0 to 1
+param b = 0.5 from 0 to 1
+q' = exp(-((a - 0.3172) / 0.0008)^2) - q
+watch seen = average q
+show q as warmth
+run 8
+find a so seen > 0.5
+find a, b so seen > 0.5
+why not seen > 0.5

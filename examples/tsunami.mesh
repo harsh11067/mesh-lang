@@ -28,6 +28,7 @@ watch harbour = average height in rect(265 km, 80 km, 285 km, 120 km)
 watch energy [m^4] = total height^2
 
 show height as wave
+model sea
 run 90 min
 
 why highest harbour

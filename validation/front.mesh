@@ -1,0 +1,12 @@
+# A species invading empty land (Fisher's equation). One front is known exactly, from Ablowitz
+# and Zeppetella (1979): u = (1 + exp((x - x0 - 5 t / sqrt 6) / sqrt 6))^-2.
+world Front
+use physics
+space grid 400 size 60
+field u = (1 + exp((x - 15) / sqrt(6)))^-2
+u' = lap(u) + logistic(u, 1, 1)
+watch filled = total u
+show u as leaf
+run 10
+
+expect filled = 32.963 +- 0.02

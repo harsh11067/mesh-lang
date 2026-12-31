@@ -24,6 +24,7 @@ height'' = speed^2 * lap(height)
 watch bright = average height^2
                in rect(0.74, 0.32, 0.80, 0.39)
 show height as wave
+model tank
 run 3
 
 why bright

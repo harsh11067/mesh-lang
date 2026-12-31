@@ -19,6 +19,7 @@ watch typical = average warm
 
 show warm as thermal
 show copper as teal
+model plate
 run 120 s
 
 why typical

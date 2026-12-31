@@ -1,0 +1,13 @@
+# A shock wave (Burgers' equation). Exact: u = 1 - tanh((x - 0.3 - t) / (2 * 0.02)), so it keeps
+# its shape and moves at speed 1.
+world Shock
+space grid 200 size 1
+field u = 1 - tanh((x - 0.3) / 0.04)
+u' = carry(u, u) + 0.02 * lap(u)
+hold u = 2 at left
+hold u = 0 at right
+watch passed = average u
+show u as wave
+run 0.3
+
+expect passed = 1.2 +- 0.003

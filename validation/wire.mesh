@@ -1,0 +1,15 @@
+# Two metals in series, one conducting twice as well, with 1 V across. Exact: resistances add,
+# so the current is 1 / (0.05 + 0.025) = 13.333 and the heat is 13.333 * 1 cm = 0.13333.
+world Wire
+use physics
+space grid 80 x 8 size 10 cm x 1 cm
+field volt = x / 10 cm
+let conductivity = 2 when x > 5 cm else 1
+volt' = 1 m^2/s * spread(volt, conductivity)
+hold volt = 0 at left
+hold volt = 1 at right
+watch heat = total joule(volt, conductivity)
+show volt as warmth
+run until steady
+
+expect heat = 0.13333 +- 0.0005

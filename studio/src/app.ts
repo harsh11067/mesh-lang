@@ -4,6 +4,7 @@ import { Job, offsets } from "./client.ts";
 import { Editor } from "./editor.ts";
 import type { Answer, Bar, Param, Placed, Problem, Region, World } from "./engine.ts";
 import { about, LIBRARY } from "./library.ts";
+import { Picture, type Viewer } from "./flat.ts";
 import { Stage, type Spot } from "./stage.ts";
 import { h, inside, num, say, shown } from "./text.ts";
 
@@ -30,7 +31,39 @@ let palettes = new Map<string, Uint8Array>();
 let influence: { trail: Float32Array; of: Frame[] } | null = null;
 let here: Spot | null = null;
 
-const stage = new Stage($("stage"));
+/** Draws the world in three dimensions where the browser can, and as a flat picture where it can't. */
+let stage: Viewer = view();
+function view(plain = new URLSearchParams(location.search).has("flat")): Viewer {
+  const fresh = () => { const old = $<HTMLCanvasElement>("stage"), c = old.cloneNode() as HTMLCanvasElement; old.replaceWith(c); return c; };
+  if (!plain) try {
+    const c = fresh(), s = new Stage(c);
+    c.addEventListener("webglcontextlost", (e) => { e.preventDefault(); if (stage === s) { s.end(); again(); } });
+    return s;
+  } catch (e) { console.warn(e); }
+  const s = new Picture(fresh());
+  document.body.classList.add("plain-view");
+  note("This is a flat picture, because this browser can't draw in 3D right now (it needs WebGL 2). Everything else works: the numbers, the questions and the checks are the same.", true);
+  return s;
+}
+/** The graphics card can take its picture away. Try once more, and then do without. */
+let losses = 0;
+function again() {
+  const s = view(++losses > 2);
+  Object.assign(s, { onDraw: stage.onDraw, onPick: stage.onPick, onHover: stage.onHover });
+  stage = s;
+  if (!world) return;
+  stage.open(world);
+  if (place) stage.mark(place.cells);
+  seeAs(chosen === "model" && !world.model ? "land" : chosen, true);
+  refresh();
+}
+/** Words in the middle of an empty stage, or above a picture that needs explaining. */
+function note(text: string, above = false) {
+  const n = $("note");
+  n.hidden = !text;
+  n.className = above ? "above" : "";
+  n.replaceChildren(h("p", {}, text), ...(above ? [h("button", { class: "plain", onclick: () => { note(""); stage.redraw(); } }, "Close")] : []));
+}
 const strips = new Strips($("strips"));
 
 // ---- the program -----------------------------------------------------------------------------
@@ -55,7 +88,8 @@ function changed(text: string, now = false) {
 
 async function compile(v: number) {
   const text = source, o = offsets(text);
-  const l = await reader.request<{ problems: Problem[] }>({ do: "lint", text });
+  let l;
+  try { l = await reader.request<{ problems: Problem[] }>({ do: "lint", text }); } catch (e) { return lost(e as Error); }
   if (v !== version) return;
   editor.problems(l.problems, o.toPage);
   const bad = l.problems.filter((p) => p.severity === "error");
@@ -64,11 +98,17 @@ async function compile(v: number) {
   runner = new Job();
   runner.on = heard;
   let w;
-  try { w = await runner.open(text); } catch { return; }
+  try { w = await runner.open(text); } catch (e) { if (v === version) lost(e as Error); return; }
   if (v !== version) return;
   if (!w.ok) { editor.problems(w.problems, o.toPage); return status(w.problems[0], o.toPage); }
   status(l.problems[0] ?? null, o.toPage);
   await show(w);
+}
+
+/** The compiler itself did not arrive. */
+function lost(e: Error) {
+  if (e.message === "stopped") return;
+  note(`The compiler could not be loaded, so there is nothing to show yet. Check the connection and load the page again. If that doesn't help, this browser may not allow WebAssembly. (${e.message || "no reason given"})`);
 }
 
 function status(p: Problem | null, toPage: (b: number) => number) {
@@ -96,6 +136,7 @@ async function show(w: World) {
   influence = null;
   before = null;
   look(null);
+  if (!$("note").className) note("");
   stage.open(w);
   strips.open(w.watches, w.data, w.duration);
   controls();
@@ -103,8 +144,10 @@ async function show(w: World) {
   $("cut").hidden = w.dims !== 3;
   ($("cut").querySelector("input") as HTMLInputElement).value = "0";
   if (!alike) film = null;
-  $("flat").setAttribute("aria-pressed", "false");
-  if (w.dims < 3 && $("flat").dataset.on) stage.turn(true), $("flat").setAttribute("aria-pressed", "true");
+  $("land").hidden = w.dims === 3;
+  $("model").hidden = !w.model;
+  // A world opens as what it is, unless someone chose another view.
+  seeAs(!w.model && chosen === "model" ? "land" : w.dims === 3 && chosen === "land" ? "model" : chosen, true);
   if (naming !== w.name) { playing = !calm; naming = w.name; head = 0; }
   start();
 }
@@ -261,8 +304,13 @@ $("csv").onclick = () => world && download(new Blob([strips.csv(world.time)], { 
 // ---- looking at the world ---------------------------------------------------------------------------
 
 const toggle = (id: string, f: (on: boolean) => void) => { $(id).onclick = () => { const on = $(id).getAttribute("aria-pressed") !== "true"; $(id).setAttribute("aria-pressed", String(on)); $(id).dataset.on = on ? "1" : ""; f(on); }; };
-toggle("flat", (on) => stage.turn(on));
-toggle("relief", (on) => stage.setRelief(on));
+type View = "model" | "land" | "flat";
+let chosen: View = "model";
+function seeAs(v: View, at_once = false) {
+  for (const k of ["model", "land", "flat"]) $(k).setAttribute("aria-pressed", String(k === v));
+  stage.seeAs(v, at_once);
+}
+for (const k of ["model", "land", "flat"] as View[]) $(k).onclick = () => { chosen = k; seeAs(k); };
 toggle("orbit", (on) => stage.setOrbit(on));
 toggle("cells", (on) => stage.setSmooth(!on));
 toggle("names", () => labels());

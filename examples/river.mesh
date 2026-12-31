@@ -27,6 +27,7 @@ waste' = north  * circle(0.10, 0.40, 0.025)
 watch beach = average waste
               in rect(0.80, 0.40, 0.95, 0.50)
 show waste as water
+model river
 run 25
 
 why beach
