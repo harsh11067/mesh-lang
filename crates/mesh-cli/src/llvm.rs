@@ -33,7 +33,7 @@ fn clang() -> Result<(String, u32), String> {
             return Ok((n, v));
         }
     }
-    Err("I need clang for --llvm, and couldn't find it. Install it, name it in MESH_CLANG, or leave out --llvm to use the built-in compiler.".into())
+    Err("I need clang for the llvm backend, and couldn't find it. Install it, name it in MESH_CLANG, or leave out --backend to use the built-in compiler.".into())
 }
 
 impl Backend for Llvm {
@@ -44,6 +44,8 @@ impl Backend for Llvm {
     fn compile(&self, kernels: &[Kernel], grid: &Grid) -> Result<Code, String> {
         let (cc, version) = clang()?;
         let text = mesh_core::llvm::module(kernels, grid, version < 15);
+        // Windows libraries only show what is marked for showing.
+        let text = if cfg!(windows) { text.replace("define void @k", "define dllexport void @k").replace("@mesh_noise = global", "@mesh_noise = dllexport global") } else { text };
         let mut h = DefaultHasher::new();
         (&text, version, mesh_core::VERSION, std::fs::read_to_string("/proc/cpuinfo").ok().and_then(|c| c.lines().find(|l| l.starts_with("flags")).map(str::to_string))).hash(&mut h);
         let dir = store();
@@ -55,7 +57,15 @@ impl Backend for Llvm {
             let (ll, tmp) = (stem.with_extension("ll"), stem.with_extension("part"));
             std::fs::write(&ll, &text).map_err(|e| e.to_string())?;
             let mut c = Command::new(&cc);
-            c.args(["-O3", "-march=native", "-ffp-contract=off", "-shared", "-fPIC", "-Wno-override-module", "-x", "ir"]).arg(&ll).args(["-x", "none", "-lm", "-o"]).arg(&tmp);
+            c.args(["-O3", "-march=native", "-ffp-contract=off", "-shared", "-Wno-override-module"]);
+            if !cfg!(windows) {
+                c.arg("-fPIC");
+            }
+            c.args(["-x", "ir"]).arg(&ll).args(["-x", "none"]);
+            if !cfg!(windows) {
+                c.arg("-lm");
+            }
+            c.arg("-o").arg(&tmp);
             let o = c.output().map_err(|e| format!("clang: {e}"))?;
             if !o.status.success() {
                 return Err(format!("clang could not compile the kernels (kept in {}):\n{}", ll.display(), String::from_utf8_lossy(&o.stderr).lines().take(12).collect::<Vec<_>>().join("\n")));

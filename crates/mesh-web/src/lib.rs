@@ -15,6 +15,7 @@ use serde_json::{json, Value};
 use std::cell::RefCell;
 use std::sync::Arc;
 
+#[link(wasm_import_module = "env")]
 extern "C" {
     /// Instantiates a module and returns where in the table its functions begin, or -1.
     fn mesh_link(bytes: *const u8, len: usize, count: usize) -> i32;
