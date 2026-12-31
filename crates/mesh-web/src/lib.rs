@@ -6,6 +6,7 @@
 
 #![allow(clippy::missing_safety_doc)]
 
+use mesh_core::maths;
 use mesh_core::ask::{Answer, Asker};
 use mesh_core::ast::Question;
 use mesh_core::grid::Grid;
@@ -28,13 +29,13 @@ macro_rules! maths {
     ($($name:ident($($a:ident),*) = $e:expr;)*) => { $(#[no_mangle] pub extern "C" fn $name($($a: f64),*) -> f64 { $e })* };
 }
 maths! {
-    m_exp(a) = a.exp();
-    m_log(a) = a.ln();
-    m_sin(a) = a.sin();
-    m_cos(a) = a.cos();
-    m_tan(a) = a.tan();
-    m_tanh(a) = a.tanh();
-    m_pow(a, b) = a.powf(b);
+    m_exp(a) = maths::exp(a);
+    m_log(a) = maths::log(a);
+    m_sin(a) = maths::sin(a);
+    m_cos(a) = maths::cos(a);
+    m_tan(a) = maths::tan(a);
+    m_tanh(a) = maths::tanh(a);
+    m_pow(a, b) = maths::pow(a, b);
     m_noise(x, y, z, d, s) = kir::noise(x, y, z, d, s);
 }
 

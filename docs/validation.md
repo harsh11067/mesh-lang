@@ -43,14 +43,14 @@ The browser is held to **final watched-value parity**: for all sixteen examples,
 watched value at the end of the run must be the same to 1 part in 10¹². That is what is compared,
 and all that is compared: not whole fields, and not the moments in between.
 
-| Example | Largest relative difference |
-| --- | --- |
-| roof | 1.1 × 10⁻¹⁴ |
-| tsunami, wildfire, outbreak, slit | 2.7 to 4.3 × 10⁻¹⁶ |
-| the other eleven | none |
+Measured on Linux (x86-64), Windows (x86-64) and macOS (ARM), the largest difference is **0**: the
+readings are the same to the last bit. The test still allows 10⁻¹², and continuous integration runs
+it on all three.
 
-These were measured on Linux, x86-64. The roof takes 24,627 steps with a
-sine and a cosine in each, and those come from different mathematical libraries in the two builds. Continuous integration demands the 10⁻¹² on Linux, Windows and macOS (ARM).
+It wasn't always so. When the limit was tightened, the vortex street on macOS missed it, at
+5.3 × 10⁻¹². Every operating system has its own `sin` and `exp`, which disagree in the last digit, and
+a wake that starts to swing amplifies that. MESH now brings its own mathematical functions
+([maths.rs](../crates/mesh-core/src/maths.rs)) and uses them everywhere but in the LLVM backend.
 
 ## Damaged programs
 

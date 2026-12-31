@@ -4,6 +4,7 @@
 //! look and how far to go, but every figure in an answer comes from running the world again
 //! with that one thing changed.
 
+use crate::maths;
 use crate::ast::*;
 use crate::check::Sym;
 use crate::design::Site;
@@ -354,7 +355,7 @@ impl<'a> Asker<'a> {
                     BinOp::Sub => (x - y, 1.0, -1.0),
                     BinOp::Mul => (x * y, y, x),
                     BinOp::Div => (x / y, 1.0 / y, -x / (y * y)),
-                    BinOp::Pow => (x.powf(y), y * x.powf(y - 1.0), if b.1.is_empty() { 0.0 } else { x.powf(y) * x.ln() }),
+                    BinOp::Pow => (maths::pow(x, y), y * maths::pow(x, y - 1.0), if b.1.is_empty() { 0.0 } else { maths::pow(x, y) * maths::log(x) }),
                 };
                 (v, join(&a.1, dx, &b.1, dy))
             }

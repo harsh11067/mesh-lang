@@ -15,6 +15,7 @@ pub mod geometry;
 pub mod grid;
 pub mod ide;
 pub mod kir;
+pub mod maths;
 pub mod lexer;
 pub mod llvm;
 pub mod lower;

@@ -1,5 +1,6 @@
 //! Turns walls, holds and open sides into numbers for each cell and face.
 
+use crate::maths;
 use crate::ast::*;
 use crate::check::{constant, Checked};
 use crate::diag::{Diag, Res};
@@ -22,7 +23,7 @@ fn cover(s: &Shape, p: [f64; 3], h: f64, flat: bool, k: &dyn Fn(&Expr) -> f64) -
         }
         Shape::Circle(e) => {
             let a = v(e);
-            ramp(a[2] - (p[0] - a[0]).hypot(if flat { 0.0 } else { p[1] - a[1] }))
+            ramp(a[2] - maths::hypot(p[0] - a[0], if flat { 0.0 } else { p[1] - a[1] }))
         }
         Shape::Sphere(e) => {
             let a = v(e);
@@ -33,7 +34,7 @@ fn cover(s: &Shape, p: [f64; 3], h: f64, flat: bool, k: &dyn Fn(&Expr) -> f64) -
             let (ex, ey) = (a[2] - a[0], a[3] - a[1]);
             let len = (ex * ex + ey * ey).max(1e-18);
             let t = (((p[0] - a[0]) * ex + (p[1] - a[1]) * ey) / len).clamp(0.0, 1.0);
-            ramp(a[4] / 2.0 - (p[0] - a[0] - t * ex).hypot(p[1] - a[1] - t * ey))
+            ramp(a[4] / 2.0 - maths::hypot(p[0] - a[0] - t * ex, p[1] - a[1] - t * ey))
         }
         Shape::Any(a, b) => cover(a, p, h, flat, k).max(cover(b, p, h, flat, k)),
         Shape::Both(a, b) => cover(a, p, h, flat, k).min(cover(b, p, h, flat, k)),

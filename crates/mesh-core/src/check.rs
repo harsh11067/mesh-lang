@@ -3,6 +3,7 @@
 //! Units are gradual. A bare number fits anywhere, so a first program needs none of this.
 //! Once fields and parameters are marked, every sum, comparison and rule is checked.
 
+use crate::maths;
 use crate::ast::*;
 use crate::diag::{did_you_mean, err, Diag, Res, Span};
 use crate::units::{Dim, Unit};
@@ -1045,17 +1046,17 @@ pub fn constant(e: &Expr, syms: &HashMap<String, Sym>, lets: &[Let], p: &[f64]) 
                 BinOp::Sub => a - b,
                 BinOp::Mul => a * b,
                 BinOp::Div => a / b,
-                BinOp::Pow => a.powf(b),
+                BinOp::Pow => maths::pow(a, b),
             }
         }
         EK::Call(f, v) => {
             let v: Vec<f64> = v.iter().map(go).collect::<Option<_>>()?;
             match (f.as_str(), v.as_slice()) {
                 ("sqrt", [a]) => a.sqrt(),
-                ("exp", [a]) => a.exp(),
-                ("log", [a]) => a.ln(),
-                ("sin", [a]) => a.sin(),
-                ("cos", [a]) => a.cos(),
+                ("exp", [a]) => maths::exp(*a),
+                ("log", [a]) => maths::log(*a),
+                ("sin", [a]) => maths::sin(*a),
+                ("cos", [a]) => maths::cos(*a),
                 ("abs", [a]) => a.abs(),
                 ("min", [a, b]) => a.min(*b),
                 ("max", [a, b]) => a.max(*b),

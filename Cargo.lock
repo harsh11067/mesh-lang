@@ -377,6 +377,7 @@ dependencies = [
 name = "mesh-core"
 version = "0.7.0"
 dependencies = [
+ "libm",
  "rayon",
  "serde_json",
 ]

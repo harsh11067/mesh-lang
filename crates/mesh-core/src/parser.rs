@@ -1,5 +1,6 @@
 //! Tokens to syntax tree: a hand-written recursive descent parser.
 
+use crate::maths;
 use crate::ast::*;
 use crate::diag::{did_you_mean, err, Diag, Res, Source, Span};
 use crate::lexer::{lex, Tok, T};
@@ -181,7 +182,7 @@ impl Parser<'_> {
                 if off != 0.0 && (parts > 0 || e != 1.0 || sign < 0.0) {
                     return Err(Diag::new(format!("{} can't be part of a larger unit, because its zero is not a true zero.", t.s), t.span).hint("Use K for differences and rates: a degree Celsius is as big as a kelvin."));
                 }
-                u.factor *= f.powf(sign * e);
+                u.factor *= maths::pow(f, sign * e);
                 u.offset = off;
                 u.dim = u.dim.mul(&dim.pow(e), sign);
             } else {

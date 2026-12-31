@@ -10,6 +10,7 @@ use cranelift_codegen::settings::{self, Configurable};
 use cranelift_frontend::{FunctionBuilder, FunctionBuilderContext};
 use cranelift_jit::{JITBuilder, JITModule};
 use cranelift_module::{FuncId, Linkage, Module};
+use mesh_core::maths;
 use mesh_core::grid::Grid;
 use mesh_core::kir::*;
 use mesh_core::{Backend, Code, KernelFn};
@@ -31,13 +32,13 @@ impl Drop for Keep {
     }
 }
 
-extern "C" fn m_exp(a: f64) -> f64 { a.exp() }
-extern "C" fn m_log(a: f64) -> f64 { a.ln() }
-extern "C" fn m_sin(a: f64) -> f64 { a.sin() }
-extern "C" fn m_cos(a: f64) -> f64 { a.cos() }
-extern "C" fn m_tan(a: f64) -> f64 { a.tan() }
-extern "C" fn m_tanh(a: f64) -> f64 { a.tanh() }
-extern "C" fn m_pow(a: f64, b: f64) -> f64 { a.powf(b) }
+extern "C" fn m_exp(a: f64) -> f64 { maths::exp(a) }
+extern "C" fn m_log(a: f64) -> f64 { maths::log(a) }
+extern "C" fn m_sin(a: f64) -> f64 { maths::sin(a) }
+extern "C" fn m_cos(a: f64) -> f64 { maths::cos(a) }
+extern "C" fn m_tan(a: f64) -> f64 { maths::tan(a) }
+extern "C" fn m_tanh(a: f64) -> f64 { maths::tanh(a) }
+extern "C" fn m_pow(a: f64, b: f64) -> f64 { maths::pow(a, b) }
 extern "C" fn m_noise(x: f64, y: f64, z: f64, d: f64, s: f64) -> f64 { noise(x, y, z, d, s) }
 
 const MATHS: &[(&str, usize)] = &[("exp", 1), ("log", 1), ("sin", 1), ("cos", 1), ("tan", 1), ("tanh", 1), ("pow", 2), ("noise", 5)];

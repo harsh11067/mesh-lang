@@ -6,6 +6,7 @@
 //! machine code in a few hundred lines each, and regular enough to differentiate exactly:
 //! `reverse` turns any kernel into the one that carries influence backwards through it.
 
+use crate::maths;
 use std::collections::HashMap;
 use std::fmt::Write;
 
@@ -281,12 +282,12 @@ pub fn eval_un(o: Un, a: f64) -> f64 {
         Un::Abs => a.abs(),
         Un::Sqrt => a.sqrt(),
         Un::Floor => a.floor(),
-        Un::Exp => a.exp(),
-        Un::Log => a.ln(),
-        Un::Sin => a.sin(),
-        Un::Cos => a.cos(),
-        Un::Tan => a.tan(),
-        Un::Tanh => a.tanh(),
+        Un::Exp => maths::exp(a),
+        Un::Log => maths::log(a),
+        Un::Sin => maths::sin(a),
+        Un::Cos => maths::cos(a),
+        Un::Tan => maths::tan(a),
+        Un::Tanh => maths::tanh(a),
     }
 }
 pub fn eval_bin(o: Bi, a: f64, b: f64) -> f64 {
@@ -297,7 +298,7 @@ pub fn eval_bin(o: Bi, a: f64, b: f64) -> f64 {
         Bi::Div => a / b,
         Bi::Min => if a < b { a } else { b },
         Bi::Max => if a > b { a } else { b },
-        Bi::Pow => a.powf(b),
+        Bi::Pow => maths::pow(a, b),
         Bi::Gt => f64::from(a > b),
     }
 }

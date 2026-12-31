@@ -1,5 +1,6 @@
 //! A compiled world, and running it: forwards for the story, backwards for the reasons.
 
+use crate::maths;
 use crate::ast::*;
 use crate::check::Checked;
 use crate::diag::{Diag, Span};
@@ -534,7 +535,7 @@ impl Run {
             // while things change quickly and seldom while they don't.
             if varies && self.steps.len() >= self.next_look {
                 let new = self.limit(self.method.implicit)?;
-                let moved = (new / self.method.limit).ln().abs();
+                let moved = maths::log(new / self.method.limit).abs();
                 self.look = if moved > 0.05 { (self.look / 2).max(4) } else if moved < 0.015 { (self.look * 2).min(64) } else { self.look };
                 self.next_look = self.steps.len() + self.look;
                 self.method.limit = new;

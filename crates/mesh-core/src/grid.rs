@@ -1,5 +1,6 @@
 //! Space: a regular grid in one, two or three dimensions, or a tiling of irregular cells.
 
+use crate::maths;
 use crate::ast::Space;
 
 /// Ghost cells kept around the world on each side that has an outside.
@@ -193,7 +194,7 @@ impl Cells {
                     continue;
                 }
                 let (a, b) = (poly[e], poly[(e + 1) % poly.len()]);
-                let len = (a.0 - b.0).hypot(a.1 - b.1);
+                let len = maths::hypot(a.0 - b.0, a.1 - b.1);
                 if len > 1e-9 && made[*j].1.contains(&i) {
                     adj[i].push((*j, len));
                 }
@@ -226,7 +227,7 @@ impl Cells {
         for i in 0..n {
             for (e, (j, len)) in adj[i].iter().enumerate() {
                 let (dx, dy) = (pts[*j].0 - pts[i].0, pts[*j].1 - pts[i].1);
-                let d = dx.hypot(dy);
+                let d = maths::hypot(dx, dy);
                 c.nbr[e][i] = *j as i32;
                 c.w[e][i] = len / d;
                 c.face[e][i] = len * width;

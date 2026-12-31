@@ -11,5 +11,7 @@ default = []
 parallel = ["dep:rayon"]
 
 [dependencies]
+# One set of mathematical functions for every system. Pinned: a new version may round differently.
+libm = "=0.2.16"
 rayon = { version = "1.10", optional = true }
 serde_json = "1"

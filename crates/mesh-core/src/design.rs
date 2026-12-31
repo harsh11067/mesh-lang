@@ -7,6 +7,7 @@
 //! the slopes MESH already has. Plain shapes race against it, because a method that loses to
 //! straight fins has no business giving advice.
 
+use crate::maths;
 use crate::ask::*;
 use crate::ast::*;
 use crate::check::Sym;
@@ -261,12 +262,12 @@ impl<'a> Asker<'a> {
         for k in 0..rounds {
             let t = ripe.0 + (ripe.1 - ripe.0) * k as f64 / (rounds - 1).max(1) as f64;
             // Half-filled cells are made ever poorer value, and the edge ever sharper.
-            let (power, sharp) = (1.0 + 2.0 * (t * 1.6).min(1.0), if t < 0.4 { 1.0 } else { 2f64.powf((t - 0.4) / 0.6 * 4.0) });
-            let press = |v: f64| ((sharp * 0.5).tanh() + (sharp * (v - 0.5)).tanh()) / (2.0 * (sharp * 0.5).tanh());
-            let slope = |v: f64| sharp * (1.0 - (sharp * (v - 0.5)).tanh().powi(2)) / (2.0 * (sharp * 0.5).tanh());
+            let (power, sharp) = (1.0 + 2.0 * (t * 1.6).min(1.0), if t < 0.4 { 1.0 } else { maths::pow(2.0, (t - 0.4) / 0.6 * 4.0) });
+            let press = |v: f64| (maths::tanh(sharp * 0.5) + maths::tanh(sharp * (v - 0.5))) / (2.0 * maths::tanh(sharp * 0.5));
+            let slope = |v: f64| sharp * (1.0 - maths::tanh(sharp * (v - 0.5)).powi(2)) / (2.0 * maths::tanh(sharp * 0.5));
             self.step("Growing a shape", done(k as f64 / rounds as f64))?;
             let v = soft(&x);
-            let mut r = self.placed(s, v.iter().map(|v| press(*v).powf(power)).collect(), true)?;
+            let mut r = self.placed(s, v.iter().map(|v| maths::pow(press(*v), power)).collect(), true)?;
             let mut leaves: Vec<(Leaf, f64)> = vec![];
             let mut missed = false;
             for gl in s.goals {
@@ -288,7 +289,7 @@ impl<'a> Asker<'a> {
             let (mut gain, mut cost) = (vec![0.0; n], vec![0.0; n]);
             for i in (0..n).filter(|i| s.free[*i]) {
                 let q = press(v[i]).max(1e-3);
-                let dg = b.start[s.slot][i] * (s.to - s.start[i]) * power * q.powf(power - 1.0) * slope(v[i]);
+                let dg = b.start[s.slot][i] * (s.to - s.start[i]) * power * maths::pow(q, power - 1.0) * slope(v[i]);
                 for (j, w) in &blur[i] {
                     gain[*j as usize] += w * dg;
                     cost[*j as usize] += w * s.area[i] * slope(v[i]);
