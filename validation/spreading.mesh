@@ -1,0 +1,12 @@
+# Heat spreading along a rod from a cosine: exact decay exp(-pi^2 D t).
+world Spreading
+space grid 64
+field heat = 1 + cos(pi * x)
+heat' = 0.1 * lap(heat)
+watch left_end = heat at (0.0078125)
+watch all = average heat
+show heat as thermal
+run 1
+# 1 + cos(pi/128) * exp(-0.98696) = 1.37260
+expect left_end = 1.3726 +- 0.0005
+expect all = 1 +- 0.000000001

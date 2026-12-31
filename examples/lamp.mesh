@@ -1,0 +1,29 @@
+# A lava lamp. Warm wax is light and rises, cools at the top, and sinks.
+use "physics"
+
+world Lamp
+space grid 48 x 120 size 0.4 x 1
+
+flow  move = (0, 0)
+field warm = 0.3 + 0.05 * noise(8)
+field wax  = rect(0, 0, 0.4, 0.18)
+
+param heat  = 1     from 0 to 2
+param lift  = 9     from 0 to 20
+param thick = 0.004 from 0.001 to 0.02
+
+move' = carry(move, move) + thick * lap(move)
+      + lift * (warm - 0.45) * wax * up
+warm' = carry(warm, move) + 0.0008 * lap(warm)
+wax'  = carry(wax, move)
+
+hold warm = heat at bottom
+hold warm = 0 at top
+
+watch risen = average wax in rect(0, 0.6, 0.4, 1)
+
+show wax as fire
+show warm as rose
+run 30
+
+when risen > 0.05

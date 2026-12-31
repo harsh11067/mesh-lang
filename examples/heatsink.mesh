@@ -1,0 +1,25 @@
+# A chip makes heat. You have a little copper. Where should it go?
+# The answer grows by itself, and it looks like a tree.
+world HeatSink
+space grid 64 x 64 size 4 cm x 4 cm
+
+field warm [K] = 0
+field copper   = 0
+
+param power [K/s]     = 3    from 0 to 10
+param base  [mm^2/s]  = 1    from 0.2 to 5
+param metal [mm^2/s]  = 100  from 10 to 400
+
+warm' = spread(warm, base + metal * copper) + power
+
+hold warm = 0 at bottom
+
+watch hottest = highest warm
+watch typical = average warm
+
+show warm as thermal
+show copper as teal
+run 120 s
+
+why typical
+find where copper = 1 on 15% minimize typical

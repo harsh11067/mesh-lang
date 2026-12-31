@@ -1,0 +1,38 @@
+# A room that heats itself. The thermostat reads the desk and turns the
+# heater up when it gets cold: a watch can act on the world it measures.
+world Thermostat
+space grid 64 x 48 size 4 m x 3 m
+
+field air [degC] = 14
+
+param power      [K/min] = 9        from 0 to 30
+param target     [degC]  = 20       from 15 to 25
+param mixing     [m^2/s] = 0.0012   from 0.0002 to 0.005
+param insulation         = 1        from 0.5 to 5       # how well the walls keep heat in
+param outside    [degC]  = 2 +- 4   from -15 to 15
+
+let heater = rect(0.2, 0.3, 0.45, 1.2)
+let window = rect(3.85, 1, 4, 2.2)
+let need   = clamp((target - desk) / 2 K, 0, 1)
+
+air' = mixing * lap(air)
+     + power * need * heater
+     - (0.9 per min * window + 0.012 per min) / insulation * (air - outside)
+
+wall rect(2, 0, 2.1, 1.6)
+
+watch desk = average air in circle(3.1, 0.9, 0.25)
+tally used [K m^2] = total power * need * heater
+
+show air as warmth
+run 3 h
+
+scenario mild_night: outside = 9
+scenario hard_frost: outside = -12, target = 21
+
+why desk
+when desk > 19 degC
+compare insulation = 0.5, 1, 2, 4
+compare mild_night, hard_frost
+how sure desk
+find power minimize used so desk > 19 degC

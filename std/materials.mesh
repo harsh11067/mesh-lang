@@ -1,0 +1,26 @@
+# Everyday materials at about room temperature.
+#
+#   k    thermal conductivity
+#   rho  density
+#   cp   specific heat
+#
+# Typical handbook values; real samples vary, wood and insulation by 20% or more.
+# Use them with:  heat' = spread(heat, k) / (rho * cp) + source / (rho * cp)
+
+material air: k = 0.026 W/m/K, rho = 1.2 kg/m^3, cp = 1005 J/kg/K
+material water: k = 0.6 W/m/K, rho = 998 kg/m^3, cp = 4182 J/kg/K
+material ice: k = 2.2 W/m/K, rho = 917 kg/m^3, cp = 2100 J/kg/K
+material wood: k = 0.14 W/m/K, rho = 550 kg/m^3, cp = 1700 J/kg/K
+material brick: k = 0.7 W/m/K, rho = 1800 kg/m^3, cp = 840 J/kg/K
+material concrete: k = 1.7 W/m/K, rho = 2300 kg/m^3, cp = 880 J/kg/K
+material glass: k = 0.9 W/m/K, rho = 2500 kg/m^3, cp = 840 J/kg/K
+material plasterboard: k = 0.17 W/m/K, rho = 800 kg/m^3, cp = 1090 J/kg/K
+material mineral_wool: k = 0.038 W/m/K, rho = 50 kg/m^3, cp = 840 J/kg/K
+material foam: k = 0.03 W/m/K, rho = 30 kg/m^3, cp = 1400 J/kg/K
+material soil: k = 1.0 W/m/K, rho = 1600 kg/m^3, cp = 1200 J/kg/K
+material granite: k = 2.8 W/m/K, rho = 2650 kg/m^3, cp = 790 J/kg/K
+material steel: k = 50 W/m/K, rho = 7850 kg/m^3, cp = 490 J/kg/K
+material stainless: k = 15 W/m/K, rho = 8000 kg/m^3, cp = 500 J/kg/K
+material aluminium: k = 237 W/m/K, rho = 2700 kg/m^3, cp = 900 J/kg/K
+material copper: k = 400 W/m/K, rho = 8960 kg/m^3, cp = 385 J/kg/K
+material silicon: k = 150 W/m/K, rho = 2330 kg/m^3, cp = 700 J/kg/K

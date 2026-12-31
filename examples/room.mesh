@@ -1,0 +1,29 @@
+# A cold window, a heater, a wall in the way.
+# How strong must the heater be?
+world Room
+space grid 48 x 36
+
+field warm [K] = 12
+
+param heater [K/s]   = 6    from 0 to 60
+param air    [m^2/s] = 0.02 from 0.005 to 0.04
+param window [1/s]   = 1    from 0 to 6
+param leak   [1/s]   = 0.03 from 0 to 0.2
+
+let glass = rect(0.96, 0.20, 1.00, 0.55)
+
+wall rect(0.50, 0.00, 0.53, 0.48)
+
+warm' = air * lap(warm)
+      + heater * rect(0.05, 0.25, 0.13, 0.50)
+      - window * (warm - 4) * glass
+      - leak * (warm - 10)
+
+watch desk = average warm
+             in circle(0.75, 0.25, 0.06)
+show warm as warmth
+run 40
+
+why desk
+find heater so desk > 19
+find heater, window so desk > 19

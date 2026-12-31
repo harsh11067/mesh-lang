@@ -1,0 +1,29 @@
+# Waves through two slits. Where does the
+# bright band come from?
+world Ripples
+space grid 140 x 100
+
+field height = 0
+
+param speed = 0.50 from 0.2 to 0.8
+param pitch = 40   from 20 to 70
+param calm  = 0.4  from 0 to 3
+
+wall rect(0.34, 0.00, 0.36, 0.25)
+wall rect(0.34, 0.30, 0.36, 0.414)
+wall rect(0.34, 0.464, 0.36, 0.72)
+
+let paddle = rect(0.05, 0.05, 0.07, 0.66)
+let shore  = rect(0.92, 0, 1, 0.72)
+
+height'' = speed^2 * lap(height)
+         - calm * height'
+         + 300 * sin(pitch * t) * paddle
+         - 12 * height' * shore
+
+watch bright = average height^2
+               in rect(0.74, 0.32, 0.80, 0.39)
+show height as wave
+run 3
+
+why bright

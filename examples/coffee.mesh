@@ -1,0 +1,21 @@
+# Sample lab readings. Find the cooling
+# constant, with its error bar.
+world Coffee
+space grid 12 x 5
+
+field temp = 88
+
+param k    = 0.10 from 0 to 1        # per minute
+param room = 20   from 10 to 35      # degrees
+
+temp' = -k * (temp - room)
+
+watch cup = average temp
+data cup = 0: 88.1, 5: 72.4, 10: 60.2,
+           15: 51.6, 20: 44.5, 30: 35.3,
+           40: 30.1, 50: 27.2
+show temp as warmth
+run 50
+
+find k, room so cup fits data
+why cup at 10

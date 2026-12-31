@@ -1,0 +1,29 @@
+# Air past a round post. Past a certain speed the wake starts to swing.
+world Vortices
+space grid 160 x 64 size 5 x 2
+
+flow  air = (1, 0)
+field smoke = 0
+
+param wind      = 1      from 0.2 to 2
+param thickness = 0.005  from 0.002 to 0.05       # viscosity
+
+air'   = carry(air, air) + thickness * lap(air)
+smoke' = carry(smoke, air) + 4 * rect(0.10, 0.80, 0.18, 1.18) * (1 - smoke)
+
+wall circle(1, 0.98, 0.16)
+
+start air = (1, 0.15 * sin(3 * y))
+hold air = (wind, 0) at left
+hold smoke = 0 at left
+open right
+slip top, bottom
+
+watch sway = average air.y in circle(2, 1, 0.1)
+watch drag = average pressure(air) in rect(0.7, 0.9, 0.8, 1.1)
+
+show curl(air) as wave
+show smoke as smoke
+run 16
+
+why drag

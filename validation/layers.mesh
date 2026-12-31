@@ -1,0 +1,23 @@
+# Heat through a brick wall lined with mineral wool, inside at 20 and outside at 0 degC.
+# Exact in the steady state: resistances add, R = 0.2/0.7 + 0.1/0.038 = 2.9173 m^2 K/W,
+# so 6.856 W/m^2 flows, and brick meets wool at 20 * 2.6316/2.9173 = 18.041 degC. The watch
+# averages 5 mm either side of that, where the profile is two straight lines: 17.828 degC.
+world Layers
+use materials
+space grid 60 x 8 size 0.3 m x 0.04 m
+
+field heat [degC] = 10
+fill brick
+fill mineral_wool in rect(0.2, 0, 0.3, 1)
+
+heat' = spread(heat, k) / (rho * cp)
+hold heat = 20 at left
+hold heat = 0 at right
+
+watch flux [W/m^2] = average -k * grad(heat).x in rect(0.02, 0, 0.18, 1)
+watch joint [degC] = average heat in rect(0.195, 0, 0.205, 1)
+show heat as thermal
+run 20 day
+
+expect flux = 6.856 +- 0.02
+expect joint = 17.83 +- 0.02

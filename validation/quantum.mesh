@@ -1,0 +1,25 @@
+# A free quantum wave packet (hbar = m = 1), real and imaginary parts leapfrogging.
+# Exact: it moves at speed k0 = 40 and its width grows as s sqrt(1 + (t / 2 s^2)^2).
+world Quantum
+space grid 800 size 1
+
+let s = 0.04
+let shape = exp(-((x - 0.3) / (2 * s))^2)
+field re = shape * cos(40 * x)
+field im = shape * sin(40 * x)
+
+re' = -0.5 * lap(im)
+im' = 0.5 * lap(re)
+solver leapfrog
+
+let there = re^2 + im^2
+watch amount = total there
+watch place = average x * there
+watch square = average x * x * there
+show there as smoke
+run 0.006
+
+# 0.3 + 40 * 0.006 = 0.54, amount = s sqrt(2 pi) = 0.10027
+expect amount = 0.10027 +- 0.0002
+expect place / amount = 0.54 +- 0.003
+expect sqrt(square / amount - (place / amount)^2) = 0.0850 +- 0.001

@@ -1,0 +1,22 @@
+# Lid-driven cavity at Reynolds number 100, settled.
+# Botella & Peyret (Computers & Fluids 27, 1998), by a spectral method: along the centre
+# lines the lowest u is -0.21404, the highest v is 0.17957 and the lowest v is -0.25380.
+world Cavity
+space grid 64 x 64
+
+flow v
+param viscosity = 0.01 from 0.001 to 0.1
+
+v' = carry(v, v) + viscosity * lap(v)
+hold v = (1, 0) at top
+
+# Read where the peaks are. They are flat, so a small error in place hardly matters.
+watch back = v.x at (0.5, 0.458)
+watch rise = v.y at (0.237, 0.5)
+watch fall = v.y at (0.810, 0.5)
+show v as water
+run 25
+
+expect back = -0.21404 +- 0.002
+expect rise = 0.17957 +- 0.002
+expect fall = -0.25380 +- 0.002

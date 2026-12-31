@@ -1,0 +1,15 @@
+# Flow between two plates driven by a steady push. Exact: u = push / (2 nu) * y (h - y),
+# so the middle runs at 1.0 and the mean is 2/3 of that.
+world Channel
+space grid 48 x 24 wrap x size 2 x 1
+
+flow v
+v' = carry(v, v) + 0.1 * lap(v) + 0.8 * right
+
+watch middle = v.x at (1, 0.5)
+watch mean = average v.x
+show v as water
+run 20
+
+expect middle = 1.0 +- 0.005
+expect mean = 0.6667 +- 0.003

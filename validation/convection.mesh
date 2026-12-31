@@ -1,0 +1,23 @@
+# Natural convection in a square cavity, one side warm and one cool, at Rayleigh 1e4 and
+# Prandtl 0.71. de Vahl Davis (1983): mean Nusselt number 2.243, peak vertical speed 19.617.
+world Convection
+space grid 64 x 64
+
+flow v
+field warm = 1 - x
+param rayleigh = 10000 from 1000 to 100000
+let prandtl = 0.71
+
+v'    = carry(v, v) + prandtl * lap(v) + rayleigh * prandtl * warm * up
+warm' = carry(warm, v) + lap(warm)
+hold warm = 1 at left
+hold warm = 0 at right
+
+# Heat carried and conducted through the middle, per unit of plain conduction.
+watch nusselt = average v.x * warm - grad(warm).x
+watch updraft = highest v.y
+show warm as thermal
+run 0.3
+
+expect nusselt = 2.243 +- 0.03
+expect updraft = 19.62 +- 0.4

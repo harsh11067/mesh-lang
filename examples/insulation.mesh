@@ -1,0 +1,32 @@
+# Three layers of a house wall in winter. What is the best way to keep the
+# heat bill down when every centimetre of wool costs money?
+use "materials"
+
+world Insulation
+space grid 120 size 0.3 m
+
+field heat [degC] = 10
+
+param wool_width [cm]   = 6    from 1 to 20
+param wool_price        = 0.8  from 0.1 to 3       # per cm of thickness
+param heat_price        = 0.6  from 0.1 to 3       # per watt that escapes
+param inside     [degC] = 21   from 15 to 25
+param outside    [degC] = -5   from -20 to 10
+
+fill brick
+fill mineral_wool in rect(8 cm, 8 cm + wool_width)
+
+heat' = spread(heat, k) / (rho * cp)
+
+hold heat = inside  at left
+hold heat = outside at right
+
+watch escaping [W/m^2] = average -k * grad(heat).x in rect(1 cm, 7 cm)
+let cost = wool_price * wool_width / 1 cm + heat_price * escaping / 1 W/m^2
+
+show heat as warmth
+run until steady within 60 days
+
+why escaping
+find wool_width minimize cost
+compare heat_price = 0.3, 0.6, 1.2, 2.4 find wool_width minimize cost

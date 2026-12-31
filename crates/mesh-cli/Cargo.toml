@@ -1,0 +1,25 @@
+[package]
+name = "mesh-cli"
+description = "The MESH compiler, runner and language server"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+
+[lib]
+name = "mesh_native"
+
+[[bin]]
+name = "mesh"
+path = "src/main.rs"
+
+[dependencies]
+mesh-core = { path = "../mesh-core", features = ["parallel"] }
+serde_json = "1"
+cranelift-codegen = "0.132"
+cranelift-frontend = "0.132"
+cranelift-jit = "0.132"
+cranelift-module = "0.132"
+cranelift-native = "0.132"
+libloading = "0.8"

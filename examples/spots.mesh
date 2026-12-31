@@ -1,0 +1,26 @@
+# Two chemicals make an animal's coat.
+# Nudge feed or kill to change species.
+world Spots
+space grid 72 x 72 wrap
+
+field food = 1
+field dye = 0
+
+param feed = 0.037 from 0.01 to 0.08
+param kill = 0.060 from 0.04 to 0.07
+
+let react = food * dye^2
+
+food' = 0.00002 * lap(food) - react
+      + feed * (1 - food)
+dye'  = 0.00001 * lap(dye) + react
+      - (feed + kill) * dye
+
+start dye = 0.5 * noise(9) in circle(0.5, 0.5, 0.2)
+start food = 0.5 in circle(0.5, 0.5, 0.2)
+
+watch coat = average dye
+show dye as coat
+run 2400
+
+why coat

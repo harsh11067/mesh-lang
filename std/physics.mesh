@@ -1,0 +1,20 @@
+# Shorthands for terms that turn up again and again. Every one is an ordinary function
+# written in MESH; there is nothing here you could not write yourself.
+
+# Air rises where it is warmer than its surroundings (the Boussinesq approximation).
+let buoyancy(temp, still, expansion, g) = g * expansion * (temp - still) * up
+
+# Heat leaking through a surface towards the outside temperature.
+let leaking(temp, outside, rate) = -rate * (temp - outside)
+
+# Growth that levels off as it nears a ceiling.
+let logistic(u, rate, ceiling) = rate * u * (1 - u / ceiling)
+
+# How fast something reacts at a given absolute temperature (Arrhenius).
+let arrhenius(rate, activation, temp) = rate * exp(-activation / (8.314462618 J/mol/K * temp))
+
+# Uptake that saturates (Monod, Michaelis-Menten).
+let saturating(u, half) = u / (u + half)
+
+# A smooth on-off cycle between 0 and 1.
+let cycle(period) = 0.5 - 0.5 * cos(2 * pi * t / period)

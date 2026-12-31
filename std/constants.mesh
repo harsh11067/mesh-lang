@@ -1,0 +1,9 @@
+# Physical constants in SI units (CODATA 2018 / BIPM 2019).
+
+let gravity = 9.80665 m/s^2
+let stefan_boltzmann = 5.670374419e-8 W/m^2/K^4
+let gas_constant = 8.314462618 J/mol/K
+let light_speed = 299792458 m/s
+let boltzmann = 1.380649e-23 J/K
+let vacuum_permittivity = 8.8541878128e-12 F/m
+let elementary_charge = 1.602176634e-19 A*s

@@ -1,0 +1,22 @@
+# A kitchen with a stove on one side and a cold window on the other.
+world Kitchen
+space grid 60 x 40 size 6 m x 4 m
+
+field warm [degC] = 15
+
+param stove  [degC/min] = 4         from 0 to 20      # how fast the stove heats the air near it
+param mixing [m^2/s]    = 0.003     from 0.001 to 0.01
+param window [1/min]    = 0.4       from 0 to 2       # how fast the window pulls the air near it to 3 degC
+
+warm' = mixing * lap(warm)
+      + stove * rect(0.2, 1.5, 0.8, 2.5)
+      - window * (warm - 3 degC) * rect(5.8, 1, 6, 3)
+
+wall rect(3, 0, 3.15, 2.2)
+
+watch table = average warm in circle(4.5, 1.2, 0.4)
+show warm as warmth
+run 60 min
+
+why table
+find stove so table > 19 degC

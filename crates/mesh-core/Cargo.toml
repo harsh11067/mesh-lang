@@ -1,0 +1,15 @@
+[package]
+name = "mesh-core"
+description = "The MESH language: parser, checker, differentiable kernel IR, code generators, solvers and the query engine."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[features]
+default = []
+parallel = ["dep:rayon"]
+
+[dependencies]
+rayon = { version = "1.10", optional = true }
+serde_json = "1"

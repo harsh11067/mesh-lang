@@ -1,0 +1,33 @@
+# An illness crosses a town. Who should be
+# protected first?
+world Outbreak
+space cells 4000
+
+field well = 1
+field sick = 0
+field immune = 0
+
+param contact = 1.0    from 0 to 3
+param heal    = 0.35   from 0.05 to 1
+param travel  = 0.0006 from 0 to 0.002
+
+let caught = contact * well * sick
+
+well'   = -caught
+sick'   = caught
+        - heal * sick
+        + travel * lap(sick)
+immune' = heal * sick
+
+start sick = 0.3 in circle(0.2, 0.3, 0.04)
+
+watch town   = average sick
+watch school = average sick
+               in circle(0.72, 0.68, 0.07)
+show well as town, immune as teal, sick as rose
+run 60
+
+why highest school
+find contact so highest town < 0.03
+find where well = 0 on 15%
+     so highest school < 0.10
