@@ -84,7 +84,9 @@ All fifteen are in [examples/](examples).
 
 ## Use it on your computer
 
-You need [Rust](https://rustup.rs) 1.93 or newer.
+Download `mesh` for Linux, macOS or Windows from the
+[releases](https://github.com/harsh11067/mesh-lang/releases), or build it. That needs
+[Rust](https://rustup.rs) 1.93 or newer.
 
 ```text
 git clone https://github.com/harsh11067/mesh-lang
