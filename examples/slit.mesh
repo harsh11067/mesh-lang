@@ -23,7 +23,7 @@ watch middle  = average there in rect(3.2, 1.42, 3.4, 1.58)
 watch through = total there in rect(2, 0, 4, 3)
 watch all     = total there
 
-show there as viridis
+show sqrt(there) as viridis
 run 0.12
 
 why through

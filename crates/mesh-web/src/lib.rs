@@ -154,6 +154,7 @@ fn describe(m: &Model, p: &[f64]) -> Value {
         "questions": q.questions.iter().map(|x| json!({"text": x.text, "line": q.line(x.span), "from": x.span.start, "to": x.span.end})).collect::<Vec<_>>(),
         "duration": q.run.duration, "steady": q.run.steady, "time": unit(q.run.unit.as_ref().unwrap_or(&none)),
         "kernels": m.l.kernels.iter().filter(|k| !k.ops.is_empty()).count(),
+        "open": q.opens.iter().map(|o| [o.0.dim, o.0.hi as u8]).collect::<Vec<_>>(),
         "regions": ide::regions(c, p),
         "values": &p[..q.params.len()],
     })

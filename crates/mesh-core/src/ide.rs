@@ -358,6 +358,30 @@ pub fn regions(c: &Checked, p: &[f64]) -> Vec<Value> {
             put("let", &l.name, s, l.span);
         }
     }
+    // A shape written straight into a rule goes by the name of what it is multiplied with.
+    fn factors<'a>(e: &'a Expr, out: &mut Vec<&'a Expr>) {
+        match &e.k {
+            EK::Bin(BinOp::Mul, a, b) => {
+                factors(a, out);
+                factors(b, out);
+            }
+            _ => out.push(e),
+        }
+    }
+    for r in &q.rules {
+        let mut terms = vec![];
+        crate::lower::split_terms(&r.e, 1.0, &mut terms);
+        for (_, t) in &terms {
+            let mut f = vec![];
+            factors(t, &mut f);
+            for e in &f {
+                if let EK::Shape(s) = &e.k {
+                    let name = f.iter().find_map(|x| if let EK::Name(n, 0) = &x.k { q.params.iter().find(|p| &p.name == n) } else { None });
+                    put("let", name.map_or("", |n| &n.name), s, e.span);
+                }
+            }
+        }
+    }
     for f in &q.fills {
         if let Some(s) = &f.within {
             put("fill", &f.material, s, f.span);

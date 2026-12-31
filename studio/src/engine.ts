@@ -18,11 +18,12 @@ export type World = {
   data: { watch: string; points: [number, number][] }[];
   scenarios: string[]; questions: { text: string; line: number; from: number; to: number }[];
   duration: number; steady: boolean; time: Unit; kernels: number;
-  regions: Region[]; values: number[]; walls: number[];
+  open: [number, number][]; regions: Region[]; values: number[]; walls: number[];
 };
 export type Bar = { label: string; line: number; file: number | null; from: number | null; to: number | null; value: number; change: number; share: number; text: string };
 export type Part =
-  | { kind: "text" | "warning"; text: string }
+  | { kind: "text"; text: string }
+  | { kind: "warning"; text: string }
   | { kind: "bars"; title: string; base: number; unit: string; bars: Bar[] }
   | { kind: "table"; title: string; head: string[]; rows: string[][] }
   | { kind: "curve"; title: string; x: string; y: string; limit: number | null; series: { name: string; dots: boolean; points: [number, number][] }[] };

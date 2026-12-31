@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MESH Studio</title>
+<meta name="description" content="Describe a physical world in a few lines, watch it run, ask why it turned out that way, and let it find the design you want.">
+<meta property="og:title" content="MESH Studio">
+<meta property="og:description" content="A language for describing, investigating and designing physical worlds.">
+<meta property="og:type" content="website">
+<meta property="og:image" content="card.png">
+<meta name="theme-color" content="#ffffff">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<header class="top">
+  <h1>mesh</h1>
+  <button id="worlds" class="world" aria-haspopup="dialog"><span id="world-name">Loading</span></button>
+  <nav aria-label="Program">
+    <button id="open">Open</button><button id="save">Save</button><button id="share">Share</button>
+  </nav>
+  <nav class="right" aria-label="Help">
+    <button id="guide">Language</button><button id="under">What the compiler made</button>
+    <a href="https://github.com/harsh11067/mesh-lang">Source code</a>
+  </nav>
+</header>
+<div class="tabs" role="tablist" aria-label="Panels">
+  <button role="tab" data-tab="program" aria-selected="true">Program</button><button role="tab" data-tab="params">Parameters</button><button role="tab" data-tab="ask">Questions</button>
+</div>
+<main data-tab="program">
+  <section class="program" aria-label="Program">
+    <div id="editor"></div>
+    <p id="status" role="status"></p>
+  </section>
+  <section class="world-view" aria-label="World">
+    <div class="stage">
+      <canvas id="stage" tabindex="0" aria-label="The world. Drag or use the arrow keys to turn it, and click a place to look closer."></canvas>
+      <div id="labels" aria-hidden="true"></div>
+      <div id="legend"></div>
+      <div class="views">
+        <button id="flat" aria-pressed="false">Flat</button><button id="cells" aria-pressed="false">Cells</button><button id="names" aria-pressed="true">Names</button><button id="picture">Picture</button>
+      </div>
+      <label id="cut" hidden>Cut <select aria-label="Direction of the cut"><option value="1">front to back</option><option value="0">left to right</option><option value="2">top to bottom</option></select><input type="range" min="0" max="0.98" step="0.01" value="0" aria-label="Depth of the cut"></label>
+      <div id="spot" hidden></div>
+      <div id="trouble" hidden role="alert"></div>
+    </div>
+    <div class="time">
+      <div class="transport">
+        <button id="play" class="main">Run</button><button id="step">Step</button><button id="reset">Reset</button>
+        <output id="clock"></output><span id="how"></span><button id="csv" class="plain">Save readings</button>
+      </div>
+      <div id="strips"></div>
+    </div>
+  </section>
+  <aside>
+    <section class="params" aria-label="Parameters">
+      <header><h2>Parameters</h2><button id="keep" class="small" hidden>Write into the program</button><button id="back" class="plain" hidden>Undo</button></header>
+      <div id="scenarios"></div>
+      <div id="params"></div>
+    </section>
+    <section class="asking" aria-label="Questions">
+      <header><h2>Questions</h2></header>
+      <form id="ask"><input id="question" autocomplete="off" spellcheck="false" aria-label="Ask about this world" placeholder="why desk"><button class="main">Ask</button></form>
+      <p id="ask-error" role="alert" hidden></p>
+      <div id="answers"></div>
+    </section>
+  </aside>
+</main>
+<dialog id="pick"></dialog>
+<dialog id="book"></dialog>
+<dialog id="made"></dialog>
+<div id="toast" role="status"></div>
+<noscript>The Studio needs JavaScript. The language itself also runs from the command line: github.com/harsh11067/mesh-lang</noscript>
+<script type="module" src="app.js"></script>
+</body>
+</html>
