@@ -104,7 +104,7 @@ impl<'a> Asker<'a> {
         });
         let mut order: Vec<usize> = (0..shapes.len()).collect();
         if let Some((mut a, s)) = coarse {
-            a.loose = 30.0;
+            a.loose = 100.0;
             let got = each(&order, |k| a.placed(&s, cover(&s, &a.m.l.grid, &shapes[*k].1), false).and_then(|r| a.grade(&s, &r)).map_or(f64::NEG_INFINITY, |g| g.1));
             self.owe(&a);
             order.sort_by(|a, b| got[*b].total_cmp(&got[*a]));
@@ -188,7 +188,7 @@ impl<'a> Asker<'a> {
             Some((a, s))
         });
         let mut me = self.at(self.p.clone());
-        me.loose = 30.0;
+        me.loose = 100.0;
         // The two starts have nothing to do with each other, so they can go side by side.
         let grown = each(&[false, true], |from_plain| -> Res<Option<(&'static str, Vec<u32>)>> {
             if *from_plain {
@@ -196,14 +196,14 @@ impl<'a> Asker<'a> {
                 // Soft enough that bars can still branch, shift or go.
                 let mut x = vec![0.1; n];
                 p.iter().for_each(|i| x[*i as usize] = 0.6);
-                let d = me.improve(site, x, 30, (0.2, 1.0), 1.2, &|k| 0.6 + 0.27 * k)?;
+                let d = me.improve(site, x, 20, (0.2, 1.0), 1.2, &|k| 0.6 + 0.27 * k)?;
                 return Ok(Some(("grown from a plain shape", fill(site, |i| d[i], 0.3))));
             }
             let d = match &coarse {
                 Some((a, s)) => {
                     let mut a = a.at(a.p.clone());
-                    a.loose = 30.0;
-                    let small = a.improve(s, vec![even; s.free.len()], 40, (0.0, 1.0), 1.5, &|k| 0.6 + 0.12 * k)?;
+                    a.loose = 100.0;
+                    let small = a.improve(s, vec![even; s.free.len()], 28, (0.0, 1.0), 1.5, &|k| 0.6 + 0.12 * k)?;
                     self.owe(&a);
                     let first: Vec<f64> = parents(&self.m.l.grid, &a.m.l.grid).into_iter().map(|p| small[p]).collect();
                     // If it is far behind a plain shape by now, finishing it is a waste.

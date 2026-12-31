@@ -72,7 +72,8 @@ multigrid cycle, find the pressure that removes all divergence.
 The time step comes from the program. MESH derives a bound for the stable step from the kernels
 themselves. If the fastest process is plain diffusion and it would need far more steps than the
 result needs, diffusion is solved implicitly. Reactions that can speed themselves up are stepped
-twice at different sizes, and the difference sets the step. Second-order rules use a leapfrog step,
+twice at different sizes, and the difference sets the step. It is judged against the range that the
+field has covered so far. Second-order rules use a leapfrog step,
 which doesn't gain or lose energy steadily.
 
 ## Answers
@@ -90,10 +91,13 @@ column, and nothing else. What an answer states has been run:
 - `find` with one parameter samples its range and closes in on the edge between working and not
   working. With several, it takes sequential quadratic steps inside a trust region, guided by the
   slopes, from where things stand and from the most promising of a spread of other designs.
-- `find where` works in rounds. Each round spends part of the budget on the cells whose change would
-  help most according to the backward pass, runs the world with them changed, and asks again. Then it
-  trades the least useful placed cells for the most useful empty ones, or, if there was a goal to
-  meet, hands back whatever it can do without. Every step is judged by a run.
+- `find where` lets several designs compete. One adds cells round by round where the backward pass says
+  they would help most. One is grown with the density method of topology optimisation: every cell gets
+  a density between 0 and 1, densities are blurred over about a cell, moved along the slopes, and
+  pressed towards 0 and 1. It starts from the best plain shape and, on a coarser grid, from an even
+  spread. The plain shapes race too. The best then trades its least useful cells for the most useful
+  empty ones, or, if there was a goal to meet, hands back whatever it can do without. Every design is
+  judged by a run with cells that are either changed or not.
 - `fits data` is a least-squares fit from several starts. The error bars come from the curvature of
   the misfit.
 - `how sure` runs 64 worlds spread evenly over what your `+-` values make plausible, and uses slopes
@@ -104,8 +108,25 @@ at every moment.
 
 If something can't be reached, MESH says so and gives the closest it found.
 
+## Verdicts
+
+Then MESH tries to break the answer ([challenge.rs](../crates/mesh-core/src/challenge.rs)). It runs it
+again with half the time step and on cells half the size, and asks whether what was *said* still
+holds: the same causes lead, the goal is still met, the moment hasn't moved. A `find` that failed is
+searched again more closely. A fit is started from elsewhere. A shape is carried over to the finer
+grid, along with its best plain rival.
+
+Every check has a price, counted in arithmetic operations rather than seconds so that the same
+question gets the same checks on every computer. Together they may cost up to three times what the
+answer did, or a fixed amount if that is more. When smaller cells are beyond that, larger ones are tried
+instead. Larger cells can speak for an answer but not against it: a disagreement is reported as
+`open`.
+
 ## The Studio
 
-TypeScript without a framework: CodeMirror for text, and a WebGL 2 renderer written for this. Each
+TypeScript without a framework: CodeMirror for text, and a WebGL 2 renderer written for this. Flat
+worlds are drawn as landscapes: the last quantity in `show` sets the height as well as the colour,
+the sun casts real shadows over it, and lines join equal values. In three dimensions, rays pass
+through nested shells of equal value. Heights have no scale of their own; "Relief" flattens them. Each
 question runs in its own worker, so the page never waits. Links made with Share contain the whole
 program in compressed form after the `#`, which browsers don't send to the server.

@@ -21,6 +21,7 @@ function activate(context) {
       answers.appendLine(typeof text === "string" ? text : JSON.stringify(text, null, 2));
       answers.appendLine("");
       answers.show(true);
+      return text;
     }),
     vscode.commands.registerCommand("mesh.run", async () => {
       const doc = vscode.window.activeTextEditor?.document;

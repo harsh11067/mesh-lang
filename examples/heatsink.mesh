@@ -1,5 +1,5 @@
 # A chip makes heat. You have a little copper. Where should it go?
-# The answer grows by itself, and it looks like a tree.
+# Nobody draws the answer: it grows, and has to beat straight fins.
 world HeatSink
 space grid 64 x 64 size 4 cm x 4 cm
 

@@ -28,3 +28,15 @@ jobs:
       - run: cargo build --profile web -p mesh-web --target wasm32-unknown-unknown
       - run: cargo build --profile quick -p mesh-cli --bin mesh
       - run: node studio/test/agree.ts
+  # The extension inside a real Visual Studio Code.
+  editor:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - run: cargo build --profile quick -p mesh-cli --bin mesh
+      - run: npm ci && MESH="$GITHUB_WORKSPACE/target/quick/mesh" xvfb-run -a npm test
+        working-directory: editors/vscode

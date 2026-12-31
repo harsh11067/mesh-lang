@@ -22,8 +22,8 @@ hold warm = 0 at top
 
 watch risen = average wax in rect(0, 0.6, 0.4, 1)
 
-show wax as fire
 show warm as rose
+show wax as fire
 run 30
 
 when risen > 0.05

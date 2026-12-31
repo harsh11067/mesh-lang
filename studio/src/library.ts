@@ -4,6 +4,7 @@ import radiator from "../../examples/radiator.mesh";
 import thermostat from "../../examples/thermostat.mesh";
 import insulation from "../../examples/insulation.mesh";
 import heatsink from "../../examples/heatsink.mesh";
+import roof from "../../examples/roof.mesh";
 import coffee from "../../examples/coffee.mesh";
 import vortices from "../../examples/vortices.mesh";
 import lamp from "../../examples/lamp.mesh";
@@ -16,7 +17,7 @@ import wildfire from "../../examples/wildfire.mesh";
 import spots from "../../examples/spots.mesh";
 
 export const LIBRARY: { group: string; worlds: [string, string, string][] }[] = [
-  { group: "Heat", worlds: [["room", "Room", room], ["radiator", "Radiator in 3D", radiator], ["thermostat", "Thermostat", thermostat], ["insulation", "Wall insulation", insulation], ["heatsink", "Heat sink", heatsink], ["coffee", "Cooling coffee", coffee]] },
+  { group: "Heat", worlds: [["room", "Room", room], ["radiator", "Radiator in 3D", radiator], ["thermostat", "Thermostat", thermostat], ["roof", "Hot roof in Hyderabad", roof], ["insulation", "Wall insulation", insulation], ["heatsink", "Heat sink", heatsink], ["coffee", "Cooling coffee", coffee]] },
   { group: "Air and water", worlds: [["vortices", "Vortex street", vortices], ["lamp", "Lava lamp", lamp], ["tsunami", "Tsunami", tsunami], ["ripples", "Ripples", ripples], ["river", "River pollution", river]] },
   { group: "Life and light", worlds: [["outbreak", "Outbreak", outbreak], ["wildfire", "Wildfire", wildfire], ["spots", "Leopard spots", spots], ["slit", "Two slits", slit]] },
 ];

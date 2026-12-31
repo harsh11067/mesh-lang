@@ -100,8 +100,65 @@ find power so desk > 20 degC
 - `let` names a shape or a formula. It costs nothing; it is there for you to read.
 - Nothing passes through a `wall`.
 
-Try `find power, mixing so desk > 20 degC`. Then try to ask for 60 degC: MESH tells you how
-close it can get instead of making something up.
+Try `find power, mixing so desk > 20 degC`.
+
+### Reading the verdict
+
+Under each answer stands what MESH did to break it:
+
+- **held**: tried, and the answer stands.
+- **mended**: the first answer didn't survive a closer look, so what you see is a better one.
+- **broke**: the answer changes when the world is computed more finely. Don't use the number; use a
+  finer grid.
+- **open**: the check couldn't settle it, usually because it would cost far more than the answer did.
+
+`mesh challenge FILE "QUESTION"`, or "Try everything to break it" in the Studio, runs the expensive
+checks too. A verdict is about your program: that it was computed properly, not that it describes
+the real room.
+
+### When there is no answer
+
+Not every wish can be granted. This is the room from the front page, asked to reach 19 degC by
+stopping its leak alone:
+
+```text
+> find leak so desk > 19 degC
+I found no way to reach desk > 19 degC by changing leak within its allowed range, in 82
+tries. The closest has leak = 0 per s.
+
+What that does:
+                  now         then
+  desk > 19 degC  9.447 degC  10.43 degC  missed
+
+leak is at the low end of its range, so a wider range might do better.
+
+I tried to break this answer in 3 ways, and it held.
+  held    A wider search. Looking between the first tries, and closely around the best of
+          them, found nothing that works either. That is a search, not a proof that nothing
+          would.
+  held    Shorter steps. With steps half as long the closest design still falls short.
+  held    Smaller cells. On cells half the size the closest design still falls short.
+```
+
+Read it from the top. A perfectly tight room gets the desk to 10.43 degC, so the leak is worth one
+degree and you need ten. The next question is which parameter is worth more:
+
+```text
+> why not desk > 19 degC
+Desk at the end is 9.447 degC, which misses by 9.553. One parameter could fix that on its
+own.
+
+What each parameter could do alone:
+  parameter  now         needed                 best it gives
+  heater     6 K/s       46.8 K/s would do it   19 degC
+  air        0.02 m^2/s  not enough on its own  10.06 degC
+  window     1 per s     not enough on its own  12.5 degC
+  leak       0.03 per s  not enough on its own  10.43 degC
+```
+
+Only the heater can do it alone. If 46.8 K/s is more heater than you have, let two things move:
+`find heater, window so desk > 19 degC` gets there with 26.55 K/s and a window that lets
+nothing through.
 
 ## 4. A world that reacts
 
@@ -186,8 +243,9 @@ run 120 s
 find where copper = 1 on 15% minimize typical
 ```
 
-`spread(warm, k)` is `lap` for something whose conductivity differs from place to place. The
-answer looks like a tree, because every bit of copper has to reach the cold edge.
+`spread(warm, k)` is `lap` for something whose conductivity differs from place to place. MESH grows
+a shape from the slopes and races it against bars, plates, blocks and rings with the same amount of
+copper. It tells you how far ahead the winner is, or that a plain shape won.
 
 ## 7. Matching measurements
 
@@ -215,5 +273,5 @@ find k, room so cup fits data
 ## Where to go next
 
 Read the [examples](../examples), then the [reference](reference.md) when you need the exact form
-of something. If an answer surprises you, look at [Limits](limits.md), and try a finer grid: an
+of something. If an answer surprises you, read its verdict, and look at [Limits](limits.md): an
 answer that changes when the cells get smaller isn't an answer yet.

@@ -2,7 +2,7 @@
   "name": "mesh-lang",
   "displayName": "MESH",
   "description": "Describe physical worlds, run them, and ask them questions",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "publisher": "harsh11067",
   "license": "MIT",
   "repository": "https://github.com/harsh11067/mesh-lang",
@@ -17,7 +17,7 @@
     "menus": { "editor/title/run": [{ "command": "mesh.run", "when": "resourceLangId == mesh", "group": "navigation" }] },
     "configuration": { "title": "MESH", "properties": { "mesh.path": { "type": "string", "default": "mesh", "description": "Where the mesh command is, if it isn't on the PATH." } } }
   },
-  "scripts": { "package": "vsce package" },
+  "scripts": { "package": "vsce package", "test": "node test/run.js" },
   "dependencies": { "vscode-languageclient": "^9.0.1" },
-  "devDependencies": { "@vscode/vsce": "^3.0.0" }
+  "devDependencies": { "@vscode/test-electron": "^2.4.1", "@vscode/vsce": "^3.0.0" }
 }

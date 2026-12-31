@@ -34,7 +34,9 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with: { path: out, merge-multiple: true }
-      - run: cd out && sha256sum mesh-* > SHA256SUMS && cat SHA256SUMS && sha256sum -c SHA256SUMS
+      - run: npm ci && cp ../../LICENSE . && npx vsce package -o ../../out/
+        working-directory: editors/vscode
+      - run: ls out && cd out && sha256sum mesh-* > SHA256SUMS && cat SHA256SUMS && sha256sum -c SHA256SUMS
       - run: gh release create "$GITHUB_REF_NAME" --generate-notes || true
         env: { GH_TOKEN: "${{ github.token }}" }
       - run: gh release upload "$GITHUB_REF_NAME" out/* --clobber

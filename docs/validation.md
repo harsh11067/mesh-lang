@@ -37,8 +37,20 @@ solved implicitly, a steady state, irregular cells, and curves with vectors. The
 
 The same file runs each of these worlds with the interpreter, Cranelift and LLVM (where `clang` is
 installed) and demands the same reading to 1 part in a billion.
-[agree.ts](../studio/test/agree.ts) does this for all fifteen examples in the WebAssembly build
-against the command line; the largest difference seen is 4 parts in 10¹⁶.
+
+The browser is held to **final watched-value parity**: for all sixteen examples,
+[agree.ts](../studio/test/agree.ts) runs the WebAssembly build and the command line, and every
+watched value at the end of the run must be the same to 1 part in 10¹². That is what is compared,
+and all that is compared: not whole fields, and not the moments in between.
+
+| Example | Largest relative difference |
+| --- | --- |
+| roof | 1.1 × 10⁻¹⁴ |
+| tsunami, wildfire, outbreak, slit | 2.7 to 4.3 × 10⁻¹⁶ |
+| the other eleven | none |
+
+These were measured on Linux, x86-64. The roof takes 24,627 steps with a
+sine and a cosine in each, and those come from different mathematical libraries in the two builds. Continuous integration demands the 10⁻¹² on Linux, Windows and macOS (ARM).
 
 ## Damaged programs
 

@@ -29,10 +29,34 @@ const cross = (a: V3, b: V3): V3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[
 const dot = (a: V3, b: V3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 const unit = (a: V3): V3 => { const l = Math.hypot(...a) || 1; return [a[0] / l, a[1] / l, a[2] / l]; };
 
+/** How far the highest value rises, and how high walls stand, when the longest side is 1. */
+const LIFT = 0.13, HIGH = 0.15, BASE = -0.045;
+const SUN = `const vec3 SUN = vec3(-0.5402, 0.4322, 0.7220);`;
+// Values are heights: the surface is a model of the numbers, not only a picture of them.
+const HEIGHT = `
+uniform highp sampler2D field, marks; uniform float lift, raise; uniform highp int top; uniform vec2 plan;
+float level(vec2 p) {
+  float z = lift > 0.0 ? lift * clamp(textureLod(field, p, 0.0)[top], 0.0, 1.0) : 0.0;
+  if (raise > 0.0) { vec4 m = textureLod(marks, p, 0.0); z += raise * max(m.r - m.b, 0.0); }
+  return z;
+}`;
 const SURFACE_VS = `#version 300 es
-in vec3 pos; in vec2 uv; in vec4 cell;
-uniform mat4 view; out vec2 at; out vec4 here;
-void main() { at = uv; here = cell; gl_Position = view * vec4(pos, 1.0); }`;
+in vec3 pos; in vec2 uv; in vec3 normal; in float id;
+uniform mat4 view; uniform bool irregular; uniform float base; ${HEIGHT}
+out vec2 at; out vec4 here; out vec4 told; out vec3 face; out float z; out float peak;
+void main() {
+  at = uv; face = normal; here = told = vec4(0.0);
+  peak = irregular ? 0.0 : level(uv);
+  if (irregular) {
+    ivec2 c = ivec2(int(id) % 1024, int(id) / 1024);
+    here = texelFetch(field, c, 0); told = texelFetch(marks, c, 0);
+    peak = lift * clamp(here[top], 0.0, 1.0) + raise * max(told.r - told.b, 0.0);
+  }
+  z = pos.z < 0.0 ? base : peak;
+  gl_Position = view * vec4(pos.xy, z, 1.0);
+}`;
+const VOLUME_VS = `#version 300 es
+in vec3 pos; uniform mat4 view; void main() { gl_Position = view * vec4(pos, 1.0); }`;
 const COLOUR = `
 uniform sampler2D palettes; uniform int layers; uniform vec4 bg;
 vec3 paint(vec4 v) {
@@ -45,9 +69,11 @@ vec3 paint(vec4 v) {
 }`;
 const SURFACE_FS = `#version 300 es
 precision highp float; precision highp sampler2D;
-in vec2 at; in vec4 here; out vec4 o;
-uniform sampler2D field, marks; uniform bool irregular, fading; uniform float relief;
+in vec2 at; in vec4 here; in vec4 told; in vec3 face; in float z; in float peak; out vec4 o;
+uniform bool irregular, fading; uniform float gloss, high, base; uniform vec2 bands;
+${HEIGHT}
 ${COLOUR}
+${SUN}
 uniform bool smoothly;
 // Between cells, but never across a wall.
 vec4 between(vec2 p) {
@@ -62,41 +88,101 @@ vec4 between(vec2 p) {
   }
   return all > 1e-4 ? sum / all : texture(field, p);
 }
+// The surface with the walls on it, as the sun sees it.
+float roof(vec2 p) { return max(level(p), textureLod(marks, p, 0.0).b > 0.5 ? high : 0.0); }
 void main() {
   vec4 v = irregular ? here : (smoothly ? between(at) : texture(field, at));
-  vec4 m = irregular ? vec4(0.0) : texture(marks, at);
+  vec4 m = irregular ? told : texture(marks, at);
   vec3 c = paint(v);
-  if (relief > 0.0 && !irregular) {
-    // Waves are lit from the side, as water is.
-    vec2 e = 1.0 / vec2(textureSize(field, 0));
-    vec2 g = vec2(texture(field, at + vec2(e.x, 0)).x - texture(field, at - vec2(e.x, 0)).x, texture(field, at + vec2(0, e.y)).x - texture(field, at - vec2(0, e.y)).x) * relief;
-    vec3 n = normalize(vec3(-g, 1.0));
-    c *= 0.72 + 0.42 * dot(n, normalize(vec3(-0.5, 0.45, 0.75)));
-    c += 0.5 * pow(max(dot(n, normalize(vec3(-0.42, 0.5, 0.95))), 0.0), 60.0) * min(1.0, length(g) * 3.0);
-  }
-  // What didn't matter goes back to being bare white model.
   if (fading) c = mix(vec3(0.955, 0.965, 0.965), c, smoothstep(0.02, 0.62, m.g));
-  if (m.r > 0.5) {
+  float f = v[top] * bands.y + bands.x, wide = fwidth(f);
+  if (dot(face, face) > 0.5) {
+    // A side of the block, cut straight through.
+    if (m.b > 0.5) {
+      o = vec4(vec3(0.985, 0.995, 1.0) * (0.80 + 0.17 * clamp(dot(face, SUN) / SUN.z, 0.0, 1.15) + 0.05 * max(-face.y, 0.0)), 1.0);
+      return;
+    }
+    float deep = clamp((z - base) / max(peak - base, 1e-4), 0.0, 1.0);
+    float lit = 0.80 + 0.16 * dot(face, SUN) + 0.05 * abs(face.y);
+    c = mix(vec3(0.93, 0.945, 0.945), c, smoothstep(0.0, 0.5, deep + (irregular ? 0.35 : 0.0)));
+    o = vec4(c * lit * mix(0.86, 1.0, deep), 1.0);
+    return;
+  }
+  vec3 n = vec3(0.0, 0.0, 1.0);
+  float shade = 1.0, open = 1.0;
+  if (!irregular) {
+    vec2 e = 1.0 / vec2(textureSize(field, 0));
+    vec2 g = vec2(level(at + vec2(e.x, 0)) - level(at - vec2(e.x, 0)), level(at + vec2(0, e.y)) - level(at - vec2(0, e.y))) / (2.0 * e * plan);
+    n = normalize(vec3(-g, 1.0));
+    vec2 way = SUN.xy / SUN.z / plan;
+    float jit = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453), all = max(high, lift);
+    for (int i = 0; i < 20; i++) {
+      float up = (float(i) + jit) / 20.0; up = up * up * all;
+      vec2 q = at + way * up;
+      if (q.x < 0.0 || q.y < 0.0 || q.x > 1.0 || q.y > 1.0) break;
+      shade = min(shade, 1.0 - clamp((roof(q) - z - up - 0.001) / (0.02 + 0.35 * up), 0.0, 1.0));
+    }
+    // Hollows and the feet of walls see less of the sky.
+    float less = 0.0;
+    for (int i = 0; i < 12; i++) {
+      float a = (float(i) + jit) * 2.399963, far = 0.012 + 0.05 * float(i) / 12.0;
+      vec2 q = at + vec2(cos(a), sin(a)) * far / plan;
+      if (q == clamp(q, 0.0, 1.0)) less += clamp((roof(q) - z) / far, 0.0, 1.0);
+    }
+    open = 1.0 - 0.5 * less / 12.0;
+  }
+  // Flat ground in the sun has exactly the colour of the scale.
+  float sun = clamp(dot(n, SUN) / SUN.z, 0.0, 1.32) * shade;
+  c *= open * (0.56 + 0.44 * sun);
+  if (gloss > 0.0) c += gloss * pow(max(dot(n, normalize(SUN + vec3(0.12, -0.72, 0.8))), 0.0), 50.0) * shade * min(1.0, length(n.xy) * 5.0);
+  if (bands.y > 0.0 && !irregular && !fading) {
+    float line = 1.0 - smoothstep(0.7, 1.5, abs(fract(f + 0.5) - 0.5) / max(wide, 1e-5));
+    c *= 1.0 - 0.2 * line * smoothstep(0.002, 0.008, wide) * (1.0 - smoothstep(0.2, 0.45, wide)) * smoothstep(0.45, 0.7, n.z);
+  }
+  if (m.r > 0.5 && raise <= 0.0) {
     float s = fract((gl_FragCoord.x + gl_FragCoord.y) / 9.0);
-    c = mix(c, vec3(1.0), smoothstep(0.62, 0.68, s) * 0.9);
+    c = mix(c, vec3(1.0), smoothstep(0.62, 0.68, s) * 0.3);
+  }
+  if (!irregular) {
+    // A crisp edge around what a design has placed.
+    vec2 w = 1.1 * fwidth(at);
+    float round = texture(marks, at + vec2(w.x, 0)).r + texture(marks, at - vec2(w.x, 0)).r + texture(marks, at + vec2(0, w.y)).r + texture(marks, at - vec2(0, w.y)).r;
+    if (round > 0.5 && round < 3.5) c = mix(c, vec3(0.063, 0.204, 0.227), 0.8);
   }
   o = vec4(c, 1.0);
 }`;
 const SOLID_VS = `#version 300 es
-in vec3 pos; in vec3 normal; uniform mat4 view; out vec3 n;
-void main() { n = normal; gl_Position = view * vec4(pos, 1.0); }`;
+in vec3 pos; in vec3 normal; uniform mat4 view; out vec3 n; out float z;
+void main() { n = normal; z = pos.z; gl_Position = view * vec4(pos, 1.0); }`;
 const SOLID_FS = `#version 300 es
-precision highp float; in vec3 n; out vec4 o;
+precision highp float; in vec3 n; in float z; out vec4 o; ${SUN}
 void main() {
-  float up = max(n.z, 0.0), side = abs(n.x) * 0.55 + abs(n.y) * 0.95;
-  o = vec4(vec3(1.0) * (up > 0.5 ? 1.0 : 0.9 - 0.12 * side + 0.05 * max(-n.y, 0.0)), 1.0);
+  float sun = clamp(dot(n, SUN) / SUN.z, 0.0, 1.15);
+  float foot = n.z > 0.5 ? 1.0 : mix(0.9, 1.0, smoothstep(0.0, 0.06, z));
+  o = vec4(vec3(0.985, 0.995, 1.0) * (n.z > 0.5 ? 1.0 : 0.80 + 0.17 * sun + 0.05 * max(-n.y, 0.0)) * foot, 1.0);
+}`;
+// The table the model stands on, with the shadow it throws.
+const GROUND_VS = `#version 300 es
+in vec3 pos; uniform mat4 view; uniform float base; out vec2 p;
+void main() { p = pos.xy; gl_Position = view * vec4(pos.xy, base, 1.0); }`;
+const GROUND_FS = `#version 300 es
+precision highp float; in vec2 p; out vec4 o; uniform vec2 plan; uniform float tall; uniform vec3 bg; ${SUN}
+float away(vec2 q) { vec2 d = abs(q - plan * 0.5) - plan * 0.5; return length(max(d, 0.0)) + min(max(d.x, d.y), 0.0); }
+void main() {
+  float s = 0.0;
+  for (int i = 0; i < 12; i++) {
+    float up = (float(i) + 0.5) / 12.0 * tall;
+    s = max(s, (1.0 - smoothstep(-0.01 - 0.12 * up, 0.012 + 0.3 * up, away(p + SUN.xy / SUN.z * up))) * (1.0 - 0.45 * up / tall));
+  }
+  float touch = exp(-max(away(p), 0.0) * 22.0);
+  o = vec4(bg * (1.0 - 0.17 * s - 0.13 * touch * (1.0 - 0.5 * s)), 1.0);
 }`;
 // Lines keep the same width on screen whatever the camera does.
 const LINE_VS = `#version 300 es
 in vec2 corner; in vec3 a; in vec3 b; in vec4 ink;
-uniform mat4 view; uniform vec2 screen; uniform float width; out vec4 c;
+uniform mat4 view; uniform vec2 screen; uniform float width, over; out vec4 c; ${HEIGHT}
 void main() {
-  vec4 p = view * vec4(a, 1.0), q = view * vec4(b, 1.0);
+  vec4 p = view * vec4(a + vec3(0.0, 0.0, over + level(a.xy / plan)), 1.0), q = view * vec4(b + vec3(0.0, 0.0, over + level(b.xy / plan)), 1.0);
   vec2 s = p.xy / p.w * screen, t = q.xy / q.w * screen, d = t - s;
   d = length(d) > 1e-4 ? normalize(d) : vec2(1.0, 0.0);
   vec4 r = corner.x < 0.5 ? p : q;
@@ -109,10 +195,12 @@ precision mediump float; in vec4 c; out vec4 o; void main() { o = vec4(c.rgb * c
 // there, and what differs from still air is drawn as a cloud in between.
 const VOLUME_FS = `#version 300 es
 precision highp float; precision highp sampler3D; precision highp sampler2D;
-in vec2 at; in vec4 here; out vec4 o;
+out vec4 o;
 uniform sampler3D field; uniform sampler3D solid; uniform mat4 inverse; uniform mat4 view; uniform vec3 size; uniform vec4 still;
 uniform vec3 lo, hi; uniform vec2 screen; uniform bool fading;
 ${COLOUR}
+${SUN}
+float away(vec3 p) { return abs(texture(field, p).x - still.x) * 1.35; }
 void main() {
   vec2 s = gl_FragCoord.xy / screen * 2.0 - 1.0;
   vec4 a = inverse * vec4(s, -1.0, 1.0), b = inverse * vec4(s, 1.0, 1.0);
@@ -122,7 +210,7 @@ void main() {
   float n = max(max(near3.x, near3.y), near3.z), f = min(min(far3.x, far3.y), far3.z);
   if (n >= f) discard;
   vec3 col = vec3(0.0); float left = 1.0;
-  const int STEPS = 112;
+  const int STEPS = 96;
   float dt = (f - n) / float(STEPS);
   float jit = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453);
   // A cut face is painted solid.
@@ -134,19 +222,34 @@ void main() {
     o = vec4(texture(solid, e).r > 0.5 ? vec3(0.9) : paint(texture(field, e)), 1.0);
     return;
   }
-  bool was = false; vec3 p;
+  bool was = false; vec3 p, before = vec3(0.0); float last = -1.0;
   for (int i = 0; i < STEPS; i++) {
     p = (from + dir * (n + (float(i) + jit) * dt)) / size;
     vec4 mark = texture(solid, p);
     if (mark.r > 0.5) {
+      last = -1.0;
       if (!was) { vec3 q = abs(fract(p * vec3(textureSize(solid, 0))) - 0.5); float g = q.z > max(q.x, q.y) ? 0.98 : (q.x > q.y ? 0.86 : 0.92); col += left * 0.72 * vec3(g); left *= 0.28; }
       was = true;
       continue;
     }
     was = false;
     vec4 v = texture(field, p);
-    float away = abs(v.x - still.x) * 1.35;
-    float d = fading ? smoothstep(0.03, 0.5, mark.g) * 9.0 : smoothstep(0.12, 0.75, away) * 7.0;
+    float far = abs(v.x - still.x) * 1.35;
+    // Shells of equal value, lit like glass, so that the shape of what is warm can be seen.
+    float band = clamp(floor((far - 0.16) / 0.17), -1.0, 3.0), prior = clamp(floor((last - 0.16) / 0.17), -1.0, 3.0);
+    if (!fading && last >= 0.0 && band != prior) {
+      float k = max(band, prior), at = 0.16 + 0.17 * k;
+      vec3 q = mix(before, p, (at - last) / (far - last)), e = 1.2 / vec3(textureSize(field, 0));
+      vec3 g = vec3(away(q + vec3(e.x, 0, 0)) - away(q - vec3(e.x, 0, 0)), away(q + vec3(0, e.y, 0)) - away(q - vec3(0, e.y, 0)), away(q + vec3(0, 0, e.z)) - away(q - vec3(0, 0, e.z))) / size;
+      vec3 n = length(g) > 1e-6 ? -normalize(g) : -dir;
+      if (dot(n, dir) > 0.0) n = -n;
+      float edge = 1.0 - abs(dot(n, dir)), sun = max(dot(n, SUN), 0.0);
+      float a = 0.13 + 0.05 * k + 0.42 * edge * edge * edge;
+      vec3 lit = paint(texture(field, q)) * (0.66 + 0.46 * sun) + 0.35 * pow(max(dot(reflect(dir, n), SUN), 0.0), 24.0);
+      col += left * a * lit; left *= 1.0 - a;
+    }
+    last = far; before = p;
+    float d = fading ? smoothstep(0.03, 0.5, mark.g) * 9.0 : smoothstep(0.12, 0.8, far) * 3.2;
     float k = 1.0 - exp(-d * dt);
     col += left * k * paint(v); left *= 1.0 - k;
     if (left < 0.02) break;
@@ -155,15 +258,23 @@ void main() {
   vec3 wall = paint(texture(field, x));
   if (fading) wall = mix(vec3(0.955, 0.965, 0.965), wall, smoothstep(0.03, 0.5, texture(solid, x).g));
   vec3 face = vec3(far3.x <= f + 1e-5, far3.y <= f + 1e-5, far3.z <= f + 1e-5);
-  wall *= face.z > 0.5 ? 1.0 : (face.x > 0.5 ? 0.94 : 0.97);
+  // Corners are darker, as in any room.
+  vec3 rim = min(x, 1.0 - x) * size;
+  float corner = 1.0;
+  if (face.x < 0.5) corner *= 1.0 - 0.16 * exp(-rim.x * 26.0);
+  if (face.y < 0.5) corner *= 1.0 - 0.16 * exp(-rim.y * 26.0);
+  if (face.z < 0.5) corner *= 1.0 - 0.16 * exp(-rim.z * 26.0);
+  wall *= corner * (face.z > 0.5 ? 1.0 : (face.x > 0.5 ? 0.93 : 0.97));
   if (texture(solid, x).r > 0.5) wall = vec3(0.93);
   o = vec4(col + left * wall, 1.0);
 }`;
 
-export type Layer = { values: Float32Array; lo: number; hi: number; palette: Uint8Array; waves?: boolean };
+export type Layer = { values: Float32Array; lo: number; hi: number; palette: Uint8Array; waves?: boolean; /** Never changes, so it is no use as a height. */ even?: boolean };
 export type Spot = { cell: number; at: V3 };
 export type Look = { layers: Layer[]; flow: Float32Array | null; fastest: number; influence: Float32Array | null };
 
+/** How many steps back a tracer's tail goes, and how many numbers that takes. */
+const TAIL = 9, SPAN = (TAIL + 1) * 3 + 1;
 const INK: [number, number, number, number] = [1, 1, 1, 0.95];
 
 export class Stage {
@@ -174,7 +285,22 @@ export class Stage {
   private size: V3 = [1, 1, 1];
   private scale = 1;
   private tex: Record<string, WebGLTexture> = {};
-  private surface: { vao: WebGLVertexArrayObject; n: number; cellBuf?: WebGLBuffer; owner?: Uint32Array } | null = null;
+  private surface: { vao: WebGLVertexArrayObject; n: number; bufs: WebGLBuffer[] } | null = null;
+  private table!: { vao: WebGLVertexArrayObject; buf: WebGLBuffer; n: number };
+  /** The quantity that sets the heights, from 0 to 1 in each cell, and where its contours are. */
+  private tall = new Float32Array();
+  private top = 0;
+  private bands: [number, number] = [0, 0];
+  /** How far the landscape has risen: 0 is a plain picture. */
+  private risen = 0;
+  private relief = true;
+  private orbit = false;
+  /** How far placed material has grown out of the ground, and how high it stands. */
+  private grown = 0;
+  /** Pixels per screen pixel while things move: less on slow machines. */
+  private crisp = 1;
+  private slow = 0.016;
+  private drew = false;
   private solids: { vao: WebGLVertexArrayObject; buf: WebGLBuffer; n: number } | null = null;
   private lines: { vao: WebGLVertexArrayObject; buf: WebGLBuffer; n: number } | null = null;
   private tracer: { vao: WebGLVertexArrayObject; buf: WebGLBuffer; n: number } | null = null;
@@ -215,14 +341,15 @@ export class Stage {
         if (!gl.getShaderParameter(h, gl.COMPILE_STATUS)) throw new Error(name + ": " + gl.getShaderInfoLog(h));
         gl.attachShader(p, h);
       }
-      ["pos", "uv", "cell", "normal", "corner", "a", "b", "ink"].forEach((n, i) => gl.bindAttribLocation(p, i, n));
+      ["pos", "uv", "cell", "normal", "corner", "a", "b", "ink", "id"].forEach((n, i) => gl.bindAttribLocation(p, i, n));
       gl.linkProgram(p);
       if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(name + ": " + gl.getProgramInfoLog(p));
       this.programs[name] = p;
       this.places.set(p, new Map());
     };
     make("surface", SURFACE_VS, SURFACE_FS);
-    make("volume", SURFACE_VS, VOLUME_FS);
+    make("volume", VOLUME_VS, VOLUME_FS);
+    make("ground", GROUND_VS, GROUND_FS);
     make("solid", SOLID_VS, SOLID_FS);
     make("line", LINE_VS, LINE_FS);
     gl.enable(gl.DEPTH_TEST);
@@ -230,16 +357,37 @@ export class Stage {
     this.solids = this.mesh(24, [[0, 3, 0], [3, 3, 12]]);
     this.lines = this.strokes();
     this.tracer = this.strokes();
+    this.table = this.mesh(12, [[0, 3, 0]]);
+    this.fill(this.table, [-8, -8, 0, 9, -8, 0, 9, 9, 0, -8, -8, 0, 9, 9, 0, -8, 9, 0], 3);
     this.control();
     new ResizeObserver(() => this.redraw()).observe(canvas);
     const tick = (t: number) => {
-      const dt = Math.min(0.05, (t - this.last) / 1000);
+      const real = (t - this.last) / 1000, dt = Math.min(0.05, real);
       this.last = t;
+      // A slow machine gets fewer pixels while things move, and a sharp picture once they stop.
+      if (this.drew && real < 1.5) this.slow += (real - this.slow) * 0.15;
+      if (this.slow > 0.045 && this.crisp > 0.45) { this.crisp *= 0.8; this.slow = 0.025; }
+      if (this.marked && this.world && this.world.dims < 3 && this.grown < 1) {
+        this.grown = this.calm ? 1 : Math.min(1, this.grown + dt / 0.9);
+        this.dirty = true;
+      }
       if (this.look?.flow && !this.calm && document.visibilityState === "visible") {
         this.drift(dt);
         this.dirty = true;
       }
+      if (this.orbit) {
+        this.yaw += dt * 0.16;
+        this.dirty = true;
+      }
+      const to = this.relief ? 1 : 0;
+      if (this.look && this.risen !== to) {
+        this.risen = this.calm ? to : this.risen + Math.sign(to - this.risen) * Math.min(Math.abs(to - this.risen), dt / 1.1);
+        this.dirty = true;
+      }
+      const was = this.drew;
+      this.drew = this.dirty;
       if (this.dirty) this.draw();
+      else if (was && this.crisp < 1) this.draw(true);
       requestAnimationFrame(tick);
     };
     requestAnimationFrame(tick);
@@ -301,7 +449,27 @@ export class Stage {
       for (const [u, z] of [[p, 0], [q, 0], [q, h], [p, 0], [q, h], [p, h]] as [[number, number], number][]) this.bodies.push(...u, z, ...m);
     }
   }
-  private stroke(a: V3, b: V3, ink = INK) { this.segments.push(...a, ...b, ...ink); }
+  /** A line. On a landscape it is cut into short pieces, which the shader lays on the ground. */
+  private stroke(a: V3, b: V3, ink = INK) {
+    const n = this.world!.dims < 3 ? Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 0.02)) : 1;
+    const at = (k: number) => a.map((v, i) => v + ((b[i] - v) * k) / n);
+    for (let k = 0; k < n; k++) this.segments.push(...at(k), ...at(k + 1), ...ink);
+  }
+  private get lift() {
+    const s = this.risen * this.risen * (3 - 2 * this.risen);
+    return this.world && this.world.dims < 3 ? LIFT * s : 0;
+  }
+  private get raise() { return this.marked && this.world!.dims < 3 && this.relief ? 0.045 * (1 - (1 - this.grown) ** 3) : 0; }
+  /** The height of the landscape at a place, in the units of the model. */
+  private height(real: number[]) {
+    const w = this.world;
+    if (!w || w.dims > 2 || !this.tall.length) return 0;
+    if (w.cells) return this.lift * 1.03;
+    const [nx, ny] = [w.n[0], w.n[1] ?? 1], x = real[0] / w.h - 0.5, y = w.dims > 1 ? real[1] / w.h - 0.5 : 0;
+    const c = (v: number, n: number) => Math.max(0, Math.min(n - 1, v)), [i, j] = [Math.floor(x), Math.floor(y)], [f, g] = [x - i, y - j];
+    const v = (a: number, b: number) => this.tall[c(a, nx) + nx * c(b, ny)];
+    return this.lift * Math.max(0, Math.min(1, (v(i, j) * (1 - f) + v(i + 1, j) * f) * (1 - g) + (v(i, j + 1) * (1 - f) + v(i + 1, j + 1) * f) * g));
+  }
 
   // ---- the world -------------------------------------------------------------------------
 
@@ -314,46 +482,63 @@ export class Stage {
     const real: V3 = [w.size[0], w.dims > 1 ? w.size[1] : w.size[0] / 5, w.dims > 2 ? w.size[2] : 0];
     this.scale = 1 / Math.max(...real);
     this.size = real.map((s) => s * this.scale) as V3;
+    this.tall = new Float32Array();
     if (!same) {
       this.zoom = 1;
+      this.risen = 0;
       this.cut = { axis: 1, at: 0 };
-      [this.yaw, this.pitch] = w.dims === 3 ? [-0.42, 0.5] : [-0.22, 0.98];
+      [this.yaw, this.pitch] = this.home;
     }
     const [sx, sy, sz] = this.size;
-    if (this.surface) gl.deleteVertexArray(this.surface.vao);
+    if (this.surface) { gl.deleteVertexArray(this.surface.vao); this.surface.bufs.forEach((b) => gl.deleteBuffer(b)); }
+    const v: number[] = [], order: number[] = [];
     if (w.cells) {
-      const v: number[] = [], owner: number[] = [];
+      // Each cell is a prism as tall as its value.
       w.cells.forEach((poly, i) => {
-        for (let k = 1; k + 1 < poly.length; k++) for (const p of [poly[0], poly[k], poly[k + 1]]) {
-          v.push(p[0] * this.scale, p[1] * this.scale, 0, 0, 0);
-          owner.push(i);
-        }
+        const q = poly.map((p) => [p[0] * this.scale, p[1] * this.scale]);
+        const add = (p: number[], z: number, n: number[]) => { v.push(p[0], p[1], z, 0, 0, ...n, i); order.push(v.length / 9 - 1); };
+        for (let k = 1; k + 1 < q.length; k++) for (const p of [q[0], q[k], q[k + 1]]) add(p, 0, [0, 0, 0]);
+        const mid = [0, 1].map((d) => q.reduce((a, p) => a + p[d], 0) / q.length);
+        q.forEach((a, k) => {
+          const b = q[(k + 1) % q.length];
+          let n = unit([b[1] - a[1], a[0] - b[0], 0]);
+          if (n[0] * (a[0] - mid[0]) + n[1] * (a[1] - mid[1]) < 0) n = [-n[0], -n[1], 0];
+          for (const [p, z] of [[a, -1], [b, -1], [b, 0], [a, -1], [b, 0], [a, 0]] as [number[], number][]) add(p, z, n);
+        });
       });
-      const m = this.mesh(20, [[0, 3, 0], [1, 2, 12]]);
-      this.fill(m, v, 5);
-      const cellBuf = gl.createBuffer()!;
-      gl.bindVertexArray(m.vao);
-      gl.bindBuffer(gl.ARRAY_BUFFER, cellBuf);
-      gl.enableVertexAttribArray(2);
-      gl.vertexAttribPointer(2, 4, gl.FLOAT, false, 0, 0);
-      gl.bindVertexArray(null);
-      this.surface = { vao: m.vao, n: owner.length, cellBuf, owner: new Uint32Array(owner) };
     } else if (w.dims < 3) {
-      const m = this.mesh(20, [[0, 3, 0], [1, 2, 12]]);
-      this.fill(m, [0, 0, 0, 0, 0, sx, 0, 0, 1, 0, sx, sy, 0, 1, 1, 0, 0, 0, 0, 0, sx, sy, 0, 1, 1, 0, sy, 0, 0, 1], 5);
-      this.surface = m;
+      // A sheet fine enough to bend at every cell, and four sides to make a block of it.
+      const [cx, cy] = [w.n[0], w.n[1] ?? 1], much = Math.max(cx, cy), k = much <= 130 ? 2 : much <= 260 ? 1 : 260 / much;
+      const [mx, my] = [Math.max(1, Math.round(cx * k)), w.dims === 1 ? 1 : Math.max(1, Math.round(cy * k))];
+      const put = (x: number, y: number, z: number, n: number[]) => { v.push(x * sx, y * sy, z, x, y, ...n, 0); return v.length / 9 - 1; };
+      for (let j = 0; j <= my; j++) for (let i = 0; i <= mx; i++) put(i / mx, j / my, 0, [0, 0, 0]);
+      for (let j = 0; j < my; j++) for (let i = 0; i < mx; i++) { const a = i + j * (mx + 1), c = a + mx + 1; order.push(a, a + 1, c + 1, a, c + 1, c); }
+      const side = (n: number, at: (t: number) => [number, number], out: number[]) => {
+        for (let i = 0; i < n; i++) {
+          const [a, b] = [at(i / n), at((i + 1) / n)], q = [put(...a, -1, out), put(...b, -1, out), put(...b, 0, out), put(...a, 0, out)];
+          order.push(q[0], q[1], q[2], q[0], q[2], q[3]);
+        }
+      };
+      side(mx, (t) => [t, 0], [0, -1, 0]);
+      side(mx, (t) => [t, 1], [0, 1, 0]);
+      side(my, (t) => [0, t], [-1, 0, 0]);
+      side(my, (t) => [1, t], [1, 0, 0]);
     } else {
-      const m = this.mesh(20, [[0, 3, 0], [1, 2, 12]]);
-      const v: number[] = [];
-      const c = (i: number): number[] => [i & 1 ? sx : 0, i & 2 ? sy : 0, i & 4 ? sz : 0, 0, 0];
-      for (const q of [[0, 1, 3, 2], [4, 5, 7, 6], [0, 1, 5, 4], [2, 3, 7, 6], [0, 2, 6, 4], [1, 3, 7, 5]]) for (const i of [0, 1, 2, 0, 2, 3]) v.push(...c(q[i]));
-      this.fill(m, v, 5);
-      this.surface = m;
+      const c = (i: number): number[] => [i & 1 ? sx : 0, i & 2 ? sy : 0, i & 4 ? sz : 0, 0, 0, 0, 0, 0, 0];
+      for (let i = 0; i < 8; i++) v.push(...c(i));
+      for (const q of [[0, 1, 3, 2], [4, 5, 7, 6], [0, 1, 5, 4], [2, 3, 7, 6], [0, 2, 6, 4], [1, 3, 7, 5]]) for (const i of [0, 1, 2, 0, 2, 3]) order.push(q[i]);
     }
+    const m = this.mesh(36, [[0, 3, 0], [1, 2, 12], [3, 3, 20], [8, 1, 32]]), index = gl.createBuffer()!;
+    this.fill(m, Float32Array.from(v), 9);
+    gl.bindVertexArray(m.vao);
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, index);
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, Uint32Array.from(order), gl.STATIC_DRAW);
+    gl.bindVertexArray(null);
+    this.surface = { vao: m.vao, n: order.length, bufs: [m.buf, index] };
     // A thin film of tracers: enough to see the flow, not so many that they hide it.
     const flows = w.fields.some((f) => f.vector);
-    this.particles = new Float32Array(flows ? (w.dims === 3 ? 900 : 480) * 16 : 0);
-    for (let i = 0; i < this.particles.length / 16; i++) this.sow(i);
+    this.particles = new Float32Array(flows ? (w.dims === 3 ? 900 : 620) * SPAN : 0);
+    for (let i = 0; i < this.particles.length / SPAN; i++) this.sow(i);
     this.build(w.regions, w.walls);
   }
 
@@ -378,20 +563,10 @@ export class Stage {
       }
       if (out.length > 1) this.around.push(Int32Array.from(out));
     }
-    const t = 0.022, high = w.dims < 3 ? 0.085 : sz;
-    const closed = (dim: number, hi: number) => !w.wrap[dim] && !w.open.some((o) => o[0] === dim && o[1] === hi);
+    const high = HIGH;
     if (w.dims < 3) {
-      this.box([-t, -t, -0.03], [sx + t, sy + t, -0.001]);
-      const rim = (dim: number, hi: number) => (closed(dim, hi) ? high : 0.012);
-      this.box([-t, -t, -0.03], [0, sy + t, rim(0, 0)]);
-      this.box([sx, -t, -0.03], [sx + t, sy + t, rim(0, 1)]);
-      if (w.dims === 2) {
-        this.box([0, sy, -0.03], [sx, sy + t, rim(1, 1)]);
-        this.box([0, -t, -0.03], [sx, 0, rim(1, 0)]);
-      } else {
-        this.box([0, sy, -0.03], [sx, sy + t, high]);
-        this.box([0, -t, -0.03], [sx, 0, 0.012]);
-      }
+      const e = 0.012;
+      this.box([-e, -e, BASE - 0.001], [sx + e, sy + e, BASE + 0.012]);
       const shapes = regions.filter((r) => r.role === "wall");
       const plain = shapes.every((r) => ["rect", "circle", "line"].includes(r.shape.k));
       if (plain && w.dims === 2) for (const r of shapes) {
@@ -465,12 +640,12 @@ export class Stage {
       }
       const ring = this.ring(shape);
       if (!ring) return;
-      const h = watched ? 0 : r.role === "fill" ? 0.004 : 0.05;
+      const h = watched || r.role === "fill" ? 0 : 0.035;
       const n = ring.length, every = n > 8 ? 12 : 1;
       ring.forEach((p, i) => {
         const q = ring[(i + 1) % n];
         this.stroke([...p, 0.002], [...q, 0.002]);
-        if (h > 0.01) {
+        if (h > 0) {
           this.stroke([...p, h], [...q, h]);
           if (i % every === 0) this.stroke([...p, 0.002], [...p, h]);
         }
@@ -481,6 +656,7 @@ export class Stage {
 
   /** Cells to hatch, such as where a design puts its copper. */
   mark(cells: number[] | null) {
+    if (!this.marked) this.grown = 0;
     this.marked = cells && this.world ? new Uint8Array(this.world.count) : null;
     cells?.forEach((i) => (this.marked![i] = 1));
     this.marks();
@@ -500,9 +676,17 @@ export class Stage {
     return target;
   }
 
+  /** One value per cell, for cells that are not on a grid. */
+  private listed(name: string, unitNo: number, inside: number, type: number, d: Float32Array | Uint8Array) {
+    const gl = this.gl, rows = Math.ceil(d.length / 4 / 1024), all = d instanceof Uint8Array ? new Uint8Array(rows * 4096) : new Float32Array(rows * 4096);
+    all.set(d);
+    const t = this.texture(name, unitNo, false);
+    gl.texParameteri(t, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+    gl.texParameteri(t, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    gl.texImage2D(t, 0, inside, 1024, rows, 0, gl.RGBA, type, all);
+  }
   private marks() {
     const w = this.world!, gl = this.gl, three = w.dims === 3;
-    if (w.cells) return;
     const inf = this.look?.influence ?? null;
     let top = 0;
     if (inf) for (const v of inf) top = Math.max(top, v);
@@ -512,6 +696,7 @@ export class Stage {
       d[i * 4 + 2] = this.wall[i] ? 255 : 0;
       d[i * 4 + 1] = inf && top > 0 ? 255 * Math.pow(inf[i] / top, 0.45) : 0;
     }
+    if (w.cells) return this.listed("marks", 1, gl.RGBA8, gl.UNSIGNED_BYTE, d);
     const [nx, ny, nz] = [w.n[0], w.n[1] ?? 1, w.n[2] ?? 1];
     const t = this.texture("marks", 1, three);
     gl.texParameteri(t, gl.TEXTURE_MIN_FILTER, three || inf ? gl.LINEAR : gl.NEAREST);
@@ -543,11 +728,17 @@ export class Stage {
         this.still[0] = (at + 0.5) / 64;
       }
     });
+    // What was named last lies on top, and its values set the heights.
+    const layers = look.layers.slice(0, 4);
+    this.top = Math.max(0, layers.findLastIndex((l) => !l.even));
+    if (!three) {
+      if (this.tall.length !== n) this.tall = new Float32Array(n);
+      for (let i = 0; i < n; i++) this.tall[i] = v[i * 4 + this.top];
+      const { lo, hi } = look.layers[this.top], raw = (hi - lo) / 9, ten = 10 ** Math.floor(Math.log10(raw)), step = ([1, 2, 2.5, 5].find((k) => k * ten >= raw) ?? 10) * ten;
+      this.bands = Number.isFinite(step) && step > 0 ? [lo / step, (hi - lo) / step] : [0, 0];
+    }
     if (w.cells) {
-      const s = this.surface!, d = new Float32Array(s.n * 4);
-      for (let i = 0; i < s.n; i++) for (let k = 0; k < 4; k++) d[i * 4 + k] = v[s.owner![i] * 4 + k];
-      gl.bindBuffer(gl.ARRAY_BUFFER, s.cellBuf!);
-      gl.bufferData(gl.ARRAY_BUFFER, d, gl.DYNAMIC_DRAW);
+      this.listed("field", 0, gl.RGBA16F, gl.FLOAT, v);
     } else {
       const t = this.texture("field", 0, three), [nx, ny, nz] = [w.n[0], w.n[1] ?? 1, w.n[2] ?? 1];
       const f = this.smooth ? gl.LINEAR : gl.NEAREST;
@@ -557,9 +748,11 @@ export class Stage {
       else gl.texImage2D(t, 0, gl.RGBA16F, nx, ny, 0, gl.RGBA, gl.FLOAT, v);
     }
     if (w.dims === 1 && n > 3) {
-      // One dimension leaves room to draw the values as a curve as well.
-      const [sx, sy] = this.size, y = (i: number) => sy * (0.08 + 0.84 * Math.min(1, Math.max(0, v[i * 4]))), out: number[] = [];
-      for (let i = 0; i + 1 < n; i++) out.push(((i + 0.5) / n) * sx, y(i), 0.004, ((i + 1.5) / n) * sx, y(i + 1), 0.004, 0.06, 0.2, 0.23, 1);
+      // Along a line the crest itself is the curve, so it is inked in. Seen from above, the
+      // curve is drawn on the strip.
+      const [sx, sy] = this.size, flat = !this.relief || this.pitch > 1.45, out: number[] = [];
+      const y = (i: number) => (flat ? sy * (0.08 + 0.84 * Math.min(1, Math.max(0, v[i * 4]))) : 0.001);
+      for (let i = 0; i + 1 < n; i++) out.push(((i + 0.5) / n) * sx, y(i), 0.003, ((i + 1.5) / n) * sx, y(i + 1), 0.003, 0.06, 0.2, 0.23, 1);
       this.fill(this.tracer!, out, 10);
     }
     const p = new Uint8Array(4 * 1024);
@@ -575,13 +768,13 @@ export class Stage {
   // ---- tracers ------------------------------------------------------------------------------
 
   private sow(i: number) {
-    const p = this.particles, o = i * 16, w = this.world!;
+    const p = this.particles, o = i * SPAN, w = this.world!;
     for (let tries = 0; tries < 8; tries++) {
       for (let d = 0; d < 3; d++) p[o + d] = d < w.dims ? Math.random() * w.size[d] : 0;
       if (!this.wall[this.cellAt([p[o], p[o + 1], p[o + 2]])]) break;
     }
-    for (let k = 1; k < 5; k++) p.copyWithin(o + k * 3, o, o + 3);
-    p[o + 15] = Math.random() * 2.5;
+    for (let k = 1; k <= TAIL; k++) p.copyWithin(o + k * 3, o, o + 3);
+    p[o + SPAN - 1] = Math.random() * 2.5;
   }
   private cellAt(q: V3): number {
     const w = this.world!, c = (d: number) => Math.max(0, Math.min((w.n[d] ?? 1) - 1, Math.floor(q[d] / w.h)));
@@ -592,12 +785,12 @@ export class Stage {
     if (!(this.look!.fastest > 0)) return;
     const gain = Math.max(...w.size) / this.look!.fastest / 4;
     const out: number[] = [];
-    for (let i = 0; i < p.length / 16; i++) {
-      const o = i * 16;
-      p[o + 15] -= dt;
+    for (let i = 0; i < p.length / SPAN; i++) {
+      const o = i * SPAN;
+      p[o + SPAN - 1] -= dt;
       const c = this.cellAt([p[o], p[o + 1], p[o + 2]]);
-      let gone = p[o + 15] < 0 || !!this.wall[c], v = 0;
-      p.copyWithin(o + 3, o, o + 12);
+      let gone = p[o + SPAN - 1] < 0 || !!this.wall[c], v = 0;
+      p.copyWithin(o + 3, o, o + TAIL * 3);
       for (let d = 0; d < w.dims; d++) {
         const u = flow[c + d * n];
         v += u * u;
@@ -605,12 +798,12 @@ export class Stage {
         gone ||= p[o + d] < 0 || p[o + d] > w.size[d];
       }
       if (gone) { this.sow(i); continue; }
-      const strength = Math.min(1, Math.sqrt(v) / this.look!.fastest * 2.2) * Math.min(1, p[o + 15] * 2) * 0.9;
+      const strength = Math.min(1, Math.sqrt(v) / this.look!.fastest * 2.2) * Math.min(1, p[o + SPAN - 1] * 2) * 0.9;
       if (strength < 0.04) continue;
       const lift = w.dims < 3 ? 0.006 : 0, s = this.scale;
-      for (let k = 0; k < 4; k++) {
+      for (let k = 0; k < TAIL; k++) {
         const a = o + k * 3;
-        out.push(p[a] * s, p[a + 1] * s, p[a + 2] * s + lift, p[a + 3] * s, p[a + 4] * s, p[a + 5] * s + lift, 1, 1, 1, strength * (1 - k / 4));
+        out.push(p[a] * s, p[a + 1] * s, p[a + 2] * s + lift, p[a + 3] * s, p[a + 4] * s, p[a + 5] * s + lift, 1, 1, 1, strength * (1 - k / TAIL) ** 1.5);
       }
     }
     this.fill(this.tracer!, out, 10);
@@ -618,8 +811,8 @@ export class Stage {
 
   // ---- drawing ------------------------------------------------------------------------------
 
-  private aim() {
-    const c = this.canvas, dpr = Math.min(2, devicePixelRatio || 1);
+  private aim(crisp: number) {
+    const c = this.canvas, dpr = Math.min(2, devicePixelRatio || 1) * crisp;
     const [w, h] = [Math.max(1, Math.round(c.clientWidth * dpr)), Math.max(1, Math.round(c.clientHeight * dpr))];
     if (c.width !== w || c.height !== h) [c.width, c.height] = [w, h];
     const [sx, sy, sz] = this.size, mid: V3 = [sx / 2, sy / 2, sz / 2];
@@ -636,11 +829,11 @@ export class Stage {
     // Far enough back that every corner fits, and shifted so that they sit in the middle.
     // The top of the stage is kept free for the scale and the buttons.
     let dist = 3;
-    const pad = 0.03, top = Math.max(sz, 0.085), room = [0.93, Math.max(0.5, 0.95 - 44 / Math.max(120, c.clientHeight))], down = (0.95 - room[1]);
+    const w3 = this.world?.dims === 3, pad = 0.03, top = w3 ? sz : HIGH, room = [0.93, Math.max(0.5, 0.95 - 44 / Math.max(120, c.clientHeight))], down = (0.95 - room[1]);
     for (let k = 0; k < 16; k++) {
       const m = build(dist).view, lo = [1e9, 1e9], hi = [-1e9, -1e9];
       for (let i = 0; i < 8; i++) {
-        const p = [i & 1 ? sx + pad : -pad, i & 2 ? sy + pad : -pad, i & 4 ? top : -0.03];
+        const p = [i & 1 ? sx + pad : -pad, i & 2 ? sy + pad : -pad, i & 4 ? top : BASE];
         const q = [0, 1, 3].map((r) => m[r] * p[0] + m[4 + r] * p[1] + m[8 + r] * p[2] + m[12 + r]);
         for (const d of [0, 1]) [lo[d], hi[d]] = [Math.min(lo[d], q[d] / q[2]), Math.max(hi[d], q[d] / q[2])];
       }
@@ -677,16 +870,17 @@ export class Stage {
     return [lo, hi];
   }
 
-  draw() {
+  draw(sharp = false) {
     const gl = this.gl, w = this.world;
     this.dirty = false;
-    this.aim();
+    this.aim(sharp ? 1 : this.crisp);
     gl.viewport(0, 0, this.canvas.width, this.canvas.height);
     gl.clearColor(0.93, 0.945, 0.945, 1);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     if (!w) return;
     const three = w.dims === 3, look = this.look;
-    gl.polygonOffset(1, 1);
+    gl.polygonOffset(1.5, 8);
+    this.ground();
     if (three) this.shell();
     if (look) {
       const u = this.use(three ? "volume" : "surface");
@@ -709,21 +903,22 @@ export class Stage {
         this.texture("marks", 1, true);
         this.texture("field", 0, true);
       } else {
-        gl.uniform1i(u("marks"), 1);
         gl.uniform1i(u("smoothly"), this.smooth ? 1 : 0);
-        gl.uniform1f(u("relief"), look.layers[0].waves ? 9 : 0);
+        gl.uniform1f(u("gloss"), look.layers[this.top].waves ? 0.4 : 0.05);
         gl.uniform1i(u("irregular"), w.cells ? 1 : 0);
-        if (!w.cells) {
-          this.texture("marks", 1, false);
-          this.texture("field", 0, false);
-        }
+        gl.uniform1f(u("high"), HIGH);
+        gl.uniform1f(u("base"), BASE);
+        gl.uniform2fv(u("bands"), look.influence ? [0, 0] : this.bands);
+        this.heights(u);
+        this.texture("marks", 1, false);
+        this.texture("field", 0, false);
       }
       gl.bindVertexArray(this.surface!.vao);
       if (three) {
         gl.depthMask(false);
         gl.depthFunc(gl.ALWAYS);
       }
-      gl.drawArrays(gl.TRIANGLES, 0, this.surface!.n);
+      gl.drawElements(gl.TRIANGLES, this.surface!.n, gl.UNSIGNED_INT, 0);
       gl.depthMask(true);
       gl.depthFunc(gl.LEQUAL);
     }
@@ -731,6 +926,9 @@ export class Stage {
     const l = this.use("line");
     gl.uniformMatrix4fv(l("view"), false, this.view);
     gl.uniform2f(l("screen"), this.canvas.width / 2, this.canvas.height / 2);
+    this.heights(l);
+    if (w.cells) { gl.uniform1f(l("lift"), 0); gl.uniform1f(l("raise"), 0); }
+    gl.uniform1f(l("over"), w.cells ? this.lift * 1.03 : 0);
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     gl.depthMask(false);
@@ -748,6 +946,27 @@ export class Stage {
     this.onDraw();
   }
 
+  private heights(u: (n: string) => WebGLUniformLocation | null) {
+    const gl = this.gl;
+    gl.uniform1f(u("lift"), this.look ? this.lift : 0);
+    gl.uniform1f(u("raise"), this.raise);
+    gl.uniform1i(u("top"), this.top);
+    gl.uniform1i(u("field"), 0);
+    gl.uniform1i(u("marks"), 1);
+    gl.uniform2f(u("plan"), this.size[0], this.size[1]);
+  }
+  private ground() {
+    const gl = this.gl, u = this.use("ground"), three = this.world!.dims === 3;
+    gl.uniformMatrix4fv(u("view"), false, this.view);
+    gl.uniform1f(u("base"), three ? -0.031 : BASE - 0.002);
+    gl.uniform1f(u("tall"), three ? this.size[2] : -BASE + 0.35 * this.lift);
+    gl.uniform2f(u("plan"), this.size[0], this.size[1]);
+    gl.uniform3f(u("bg"), 0.93, 0.945, 0.945);
+    gl.bindVertexArray(this.table.vao);
+    gl.depthMask(false);
+    gl.drawArrays(gl.TRIANGLES, 0, 6);
+    gl.depthMask(true);
+  }
   private solid() {
     const u = this.use("solid");
     this.gl.uniformMatrix4fv(u("view"), false, this.view);
@@ -774,6 +993,8 @@ export class Stage {
     const c = (i: number): V3 => [i & 1 ? sx : 0, i & 2 ? sy : 0, i & 4 ? sz : 0], out: number[] = [];
     for (const [i, j] of [[0, 1], [1, 3], [3, 2], [2, 0], [4, 5], [5, 7], [7, 6], [6, 4], [0, 4], [1, 5], [2, 6], [3, 7]]) out.push(...c(i), ...c(j), 0.93, 0.945, 0.945, 1);
     const l = this.use("line");
+    gl.uniform1f(l("lift"), 0);
+    gl.uniform1f(l("raise"), 0);
     gl.uniform1f(l("width"), 2.2 * (this.canvas.width / Math.max(1, this.canvas.clientWidth)));
     const keep = this.lines!.n;
     this.fill(this.lines!, out, 10);
@@ -787,7 +1008,7 @@ export class Stage {
 
   /** Where a point of the world is on the page, relative to the canvas. */
   project(p: number[], lift = 0): [number, number] {
-    const s = this.scale, q = [p[0] * s, (p[1] ?? this.size[1] / 2 / s) * s, (p[2] ?? 0) * s + lift], m = this.view;
+    const s = this.scale, q = [p[0] * s, (p[1] ?? this.size[1] / 2 / s) * s, (p[2] ?? 0) * s + lift + this.height(p)], m = this.view;
     const r = [0, 1, 3].map((k) => m[k] * q[0] + m[4 + k] * q[1] + m[8 + k] * q[2] + m[12 + k]);
     return [((r[0] / r[2] + 1) / 2) * this.canvas.clientWidth, ((1 - r[1] / r[2]) / 2) * this.canvas.clientHeight];
   }
@@ -804,7 +1025,10 @@ export class Stage {
     const a = at(-1), d = unit(sub(at(1), a));
     let q: V3;
     if (w.dims < 3) {
-      const t = -a[2] / d[2];
+      // Walk down the ray until it is under the landscape.
+      let t = (LIFT - a[2]) / d[2];
+      const end = -a[2] / d[2], step = (end - t) / 80;
+      for (; t < end; t += step) if (a[2] + d[2] * t <= this.height([(a[0] + d[0] * t) / this.scale, (a[1] + d[1] * t) / this.scale])) break;
       q = [a[0] + d[0] * t, a[1] + d[1] * t, 0];
       if (q[0] < 0 || q[1] < 0 || q[0] >= this.size[0] || q[1] >= this.size[1]) return null;
     } else {
@@ -882,9 +1106,12 @@ export class Stage {
     });
   }
 
+  private get home() { return this.world?.dims === 3 ? [-0.42, 0.42] : this.world?.dims === 1 ? [-0.3, 0.6] : [-0.38, 0.76]; }
+  setRelief(on: boolean) { this.relief = on; this.dirty = true; }
+  setOrbit(on: boolean) { this.orbit = on; this.dirty = true; }
   get flat() { return this.pitch > Math.PI / 2 - 0.01 && Math.abs(this.yaw) < 0.01; }
   turn(flat: boolean) {
-    const to = flat ? [0, Math.PI / 2] : this.world?.dims === 3 ? [-0.42, 0.5] : [-0.22, 0.98];
+    const to = flat ? [0, Math.PI / 2] : this.home;
     const from = [this.yaw, this.pitch, this.zoom], t0 = performance.now(), long = this.calm ? 1 : 420;
     const go = (t: number) => {
       const k = Math.min(1, Math.max(0, (t - t0) / long)), s = 1 - (1 - k) ** 3;
@@ -900,7 +1127,7 @@ export class Stage {
   setCut(axis: number, at: number) { this.cut = { axis, at }; this.dirty = true; }
 
   picture(): Promise<Blob> {
-    this.draw();
+    this.draw(true);
     return new Promise((ok, no) => this.canvas.toBlob((b) => (b ? ok(b) : no(new Error("no picture"))), "image/png"));
   }
 }

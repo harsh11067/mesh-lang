@@ -169,6 +169,10 @@ expect desk > 9
 `minimize` and `maximize` take a formula of readings and parameters, or a `let` that is one.
 `scenario winter: outside = -5, wind = 3` names a set of values for `compare` and `--scenario`.
 
+After each answer come the checks that were made on it, each with its fate: `held`, `mended`,
+`broke` or `open`. The [guide](guide.md#reading-the-verdict) says how to read them. Together they
+cost about as much as a few of the answers did; what would cost more is left `open`.
+
 ## Units
 
 Write units after a number (`5 cm`, `0.9 per min`, `9.8 m/s^2`) or in brackets after a name
@@ -199,13 +203,18 @@ brings in your own, from the same folder (not in the browser).
 mesh new NAME              write a first program
 mesh run FILE              run it, show it, answer its questions
 mesh ask FILE "QUESTION"   ask one more
+mesh challenge FILE "Q"    ask it, and do everything to break the answer
 mesh repl FILE             keep a world open and talk to it
 mesh check FILE...         look for mistakes without running
 mesh test FILE...          check every "expect" line; fails if one doesn't hold
-mesh build FILE -o OUT     make a program that runs on its own
+mesh build FILE -o OUT     make one file that runs this world anywhere
 mesh emit KIND FILE        ast, ir, adjoint, clif, llvm or wasm
 mesh lsp                   language server
+mesh mcp                   server for AI assistants (Model Context Protocol)
 
 --set NAME=VALUE    --scenario NAME    --backend jit|llvm|interp
---save FILE.csv|.png|.vtk|.json    --frames N    --quiet    --no-ask
+--save FILE.csv|.png|.vtk|.json    --frames N    --quiet    --no-ask    --trust
 ```
+
+`--trust` answers without the checks. `mesh build` puts the program's text and `mesh` itself into one
+file. It needs nothing installed, and compiles the world to machine code each time it starts.

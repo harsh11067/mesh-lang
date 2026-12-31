@@ -189,7 +189,7 @@ function range(w: World, k: number, f: Film): [number, number] {
     const p = [...f.peaks[k]].sort((a, b) => a - b), usual = p[p.length >> 1];
     if (Math.abs(lo) < 0.02 * hi && usual > 0 && hi > 3 * usual) hi = usual * 1.25;
   }
-  return hi - lo <= 1e-9 * Math.max(Math.abs(lo), Math.abs(hi), 1e-30) ? [lo - 0.5, hi + 0.5] : [lo, hi];
+  return hi - lo <= 1e-9 * Math.max(Math.abs(lo), Math.abs(hi), 1e-30) ? (lo === 0 ? [0, 1] : [lo - 0.5, hi + 0.5]) : [lo, hi];
 }
 
 let drawn = "";
@@ -199,7 +199,7 @@ function refresh() {
   const fr = f.frames[k];
   const inf = influence ? influence.trail.subarray(k * w.count, (k + 1) * w.count) : null;
   if (fr.layers[0].length === w.count) stage.show({
-    layers: fr.layers.map((v, i) => { const [lo, hi] = range(w, i, f); return { values: v, lo, hi, palette: palette(w, i), waves: w.shows[i].palette === "wave" }; }),
+    layers: fr.layers.map((v, i) => { const [lo, hi] = range(w, i, f); return { values: v, lo, hi, palette: palette(w, i), waves: w.shows[i].palette === "wave", even: f.ranges[i][1] - f.ranges[i][0] <= 1e-9 * Math.max(Math.abs(f.ranges[i][0]), Math.abs(f.ranges[i][1]), 1e-30) }; }),
     flow: influence ? null : fr.flow, fastest: Math.sqrt(f.fastest), influence: inf && inf.length === w.count ? inf : null,
   });
   strips.update(f.track, before, f.end, f.track.times[k]);
@@ -262,6 +262,8 @@ $("csv").onclick = () => world && download(new Blob([strips.csv(world.time)], { 
 
 const toggle = (id: string, f: (on: boolean) => void) => { $(id).onclick = () => { const on = $(id).getAttribute("aria-pressed") !== "true"; $(id).setAttribute("aria-pressed", String(on)); $(id).dataset.on = on ? "1" : ""; f(on); }; };
 toggle("flat", (on) => stage.turn(on));
+toggle("relief", (on) => stage.setRelief(on));
+toggle("orbit", (on) => stage.setOrbit(on));
 toggle("cells", (on) => stage.setSmooth(!on));
 toggle("names", () => labels());
 $("picture").onclick = async () => world && download(await stage.picture(), `${world.name.toLowerCase()}.png`);
@@ -280,6 +282,12 @@ function anchor(r: Region): number[] | null {
     default: return v;
   }
 }
+/** One reading out of many, where what is only rounding next to the rest is nothing. */
+const clean = (all: ArrayLike<number>, k: number) => {
+  let top = 0;
+  for (let i = 0; i < all.length; i++) top = Math.max(top, Math.abs(all[i]));
+  return Math.abs(all[k]) < 1e-9 * top ? 0 : all[k];
+};
 function labels() {
   const box = $("labels");
   if (!world || $("names").getAttribute("aria-pressed") !== "true") { box.replaceChildren(); return; }
@@ -292,11 +300,11 @@ function labels() {
     if (!r.name || r.role === "wall" || r.role === "hold" || seen.has(r.name)) continue;
     const a = anchor(r);
     if (!a) continue;
-    const i = w.watches.findIndex((x) => x.name === r.name && r.role === "watch"), v = i >= 0 && film?.track.readings[k] ? say(film.track.readings[k][i], w.watches[i].unit) : "";
+    const i = w.watches.findIndex((x) => x.name === r.name && r.role === "watch"), v = i >= 0 && film?.track.readings[k] ? say(clean(film.track.readings.map((q) => q[i]), k), w.watches[i].unit) : "";
     const [x, y] = stage.project(a.map((q, d) => Math.max(0, Math.min(w.size[d], q))), r.role === "watch" ? 0 : 0.05);
     const est = new DOMRect(x - (r.name.length + v.length + 1) * 3.8, y - 26, (r.name.length + v.length + 1) * 7.6 + 12, 22);
     let ok = x > 0 && y > 10 && x < width && y < high;
-    const roof = width < 500 ? 62 : 44;
+    const roof = width < 500 ? 62 : width < 660 ? 82 : 44;
     for (let tries = 0; ok && tries < 5 && used.some((b) => est.left < b.right && est.right > b.left && est.top < b.bottom && est.bottom > b.top); tries++) est.y -= 22;
     if (est.y < roof && (est.right > width - 260 || est.x < 220)) est.y = roof;
     if (used.some((b) => est.left < b.right && est.right > b.left && est.top < b.bottom && est.bottom > b.top)) ok = false;

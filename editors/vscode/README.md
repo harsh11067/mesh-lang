@@ -3,12 +3,13 @@
 Colours, mistakes as you type, hover help, completion, go to definition, renaming, and an "Ask"
 button above every question.
 
-1. Install the `mesh` command: `cargo install --path crates/mesh-cli` in the
-   [repository](https://github.com/harsh11067/mesh-lang).
-2. In this folder: `npm install`, then `npx vsce package`.
-3. `code --install-extension mesh-lang-0.6.0.vsix`
+1. Get the `mesh` command and `mesh-lang-0.7.0.vsix` from the
+   [releases](https://github.com/harsh11067/mesh-lang/releases).
+2. `code --install-extension mesh-lang-0.7.0.vsix`
 
-If `mesh` isn't on your PATH, set `mesh.path` in the settings.
+If `mesh` isn't on your PATH, set `mesh.path` in the settings. To build the extension yourself, run
+`npm install` and `npx vsce package` in this folder. `npm test` starts a separate copy of Visual
+Studio Code and tries everything above in it.
 
 Other editors: start `mesh lsp` for files ending in `.mesh`. In Neovim:
 
