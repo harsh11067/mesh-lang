@@ -2,7 +2,7 @@
   "name": "mesh-lang",
   "displayName": "MESH",
   "description": "Describe physical worlds, run them, and ask them questions",
-  "version": "0.7.0",
+  "version": "0.7.1",
   "publisher": "harsh11067",
   "license": "MIT",
   "repository": "https://github.com/harsh11067/mesh-lang",
